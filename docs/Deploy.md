@@ -127,6 +127,6 @@ page origin and is unaffected. See `app/.env.example`.
 
 ## Local web dev (same-origin without Docker)
 
-Use `tooling/dev-proxy/Caddyfile` (see its header comment): Metro on `:8081`
+Use `tooling/dev-proxy/Caddyfile` (see its header comment): Metro on `:9990`
 plus a local notes backend (sync + blobs containers built from `server/`) under
 `http://localhost:8880/sync` and `/blobs/`.

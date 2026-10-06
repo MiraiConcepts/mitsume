@@ -16,7 +16,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     extra_hosts:
-      # Lets the container reach the Mac (Metro on :8081); works on colima and
+      # Lets the container reach the Mac (Metro on :9990); works on colima and
       # Docker Desktop alike.
       - host.docker.internal:host-gateway
 

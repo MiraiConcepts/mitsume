@@ -43,7 +43,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "android:dev": "APP_VARIANT=development expo run:android",
-    "web:proxy": "expo start --web",
+    "web:proxy": "expo start --web --port 9990",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "jest",

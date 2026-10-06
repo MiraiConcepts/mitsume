@@ -1,6 +1,6 @@
 # Dev-time same-origin proxy for WEB development (runs in Docker — nothing on the host).
 #
-# `expo start --web` serves on :8081, a different origin than the notes backend,
+# `expo start --web` serves on :9990, a different origin than the notes backend,
 # so the browser would block its requests. This proxy puts Metro and both
 # services behind ONE local origin, exactly like production:
 #
@@ -35,6 +35,6 @@
 
 	# host.docker.internal = the Mac, from inside the container (see compose.yml).
 	handle {
-		reverse_proxy host.docker.internal:8081
+		reverse_proxy host.docker.internal:9990
 	}
 }

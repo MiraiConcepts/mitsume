@@ -5,7 +5,7 @@ The Expo client. See the [repo README](../README.md) for what mitsume is, and
 
 ```sh
 bun install
-bun run web:proxy   # Metro on :8081 — browse the dev proxy at :8880, not :8081
+bun run web:proxy   # Metro on :9990 — browse the dev proxy at :8880, not :9990
 bun run android:dev # debug build, coexists with the release app
 ```
 

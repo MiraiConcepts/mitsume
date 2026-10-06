@@ -45,7 +45,7 @@ helper scripts.
   (breaks file watching → stale bundles; found 2026-07-12). Edits then ship on
   save; only metro.config.js changes need a Metro restart.
 - Browse the dockerized dev proxy at `http://localhost:8880` (which serves
-  `/sync` and `/blobs/` same-origin), NOT Metro's `:8081` directly. Start it
+  `/sync` and `/blobs/` same-origin), NOT Metro's `:9990` directly. Start it
   from `tooling/dev-proxy/`: `docker compose up -d`. No `.env` needed — both
   services are authless and built locally from `server/`. Docker runtime is
   colima.
