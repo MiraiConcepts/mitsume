@@ -283,3 +283,31 @@ export const placeInRings = (others: readonly Rect[]): Rect => {
     if (slot) return slot;
   }
 };
+
+/** The least the auto-fit frames: two rings around the centre slot. */
+const FIT_MIN_HALF = 2 * SLOT_PITCH + SLOT / 2;
+/** Screen px kept clear around the fitted frame. */
+export const FIT_MARGIN = 48;
+
+/**
+ * The auto-fit camera: centre slot in the middle of the viewport, zoomed to
+ * show every card and never less than two rings, at most 100%. Each axis
+ * reaches as far out as the farthest card on that side or the other, so the
+ * logo stays centred while a wide viewport still uses its width.
+ */
+export const fitCamera = (viewport: Size, items: readonly Rect[]): Camera => {
+  let halfW = FIT_MIN_HALF;
+  let halfH = FIT_MIN_HALF;
+  for (const rect of items) {
+    halfW = Math.max(halfW, Math.abs(rect.x), Math.abs(rect.x + rect.w));
+    halfH = Math.max(halfH, Math.abs(rect.y), Math.abs(rect.y + rect.h));
+  }
+  const zoom = clampZoom(
+    Math.min(
+      1,
+      (viewport.w - 2 * FIT_MARGIN) / (2 * halfW),
+      (viewport.h - 2 * FIT_MARGIN) / (2 * halfH)
+    )
+  );
+  return { x: viewport.w / 2, y: viewport.h / 2, zoom };
+};

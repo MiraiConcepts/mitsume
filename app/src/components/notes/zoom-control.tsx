@@ -5,18 +5,22 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 
 /**
- * Discreet zoom readout in the canvas corner: − / current % / +.
- * Tapping the percentage resets to 100%.
+ * Discreet zoom readout in the canvas corner: − / current % / +, and Fit
+ * while the camera is pinned (it goes back to fitting the cards). Tapping
+ * the percentage resets to 100%.
  */
 export function ZoomControl({
   percent,
   onStep,
   onReset,
+  onFit,
 }: {
   percent: number;
   /** direction: +1 zoom in, −1 zoom out (parent zooms at viewport center). */
   onStep: (direction: 1 | -1) => void;
   onReset: () => void;
+  /** Present only while pinned. */
+  onFit?: () => void;
 }) {
   return (
     <ThemedView type="backgroundElement" style={styles.container}>
@@ -34,6 +38,7 @@ export function ZoomControl({
         </ThemedText>
       </Pressable>
       <ZoomButton label="+" onPress={() => onStep(1)} />
+      {onFit && <ZoomButton label="Fit" onPress={onFit} />}
     </ThemedView>
   );
 }

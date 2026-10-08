@@ -27,6 +27,8 @@ import type { Camera, Point } from '@/notes/canvas-math';
 import type { SharedValue } from 'react-native-reanimated';
 
 const GLIDE_MS = 140;
+/** Auto-fit easing toward a new frame as cards come and go. */
+const FIT_MS = 260;
 const GLIDE_EASING = Easing.out(Easing.cubic);
 /** Focused landing: slight underdamp (ζ≈0.9) — carry past, come back. */
 const FOCUS_SPRING = { mass: 1, damping: 24, stiffness: 180 };
@@ -56,6 +58,12 @@ export type CameraApi = {
   stopPan: () => void;
   /** Cancel every camera animation. */
   stopAll: () => void;
+  /**
+   * Move to a camera (auto-fit): its translation at once — in auto-fit it
+   * only changes when the viewport does — and its zoom eased, anchored on
+   * that translation so the centre slot holds still.
+   */
+  fitTo: (target: Camera, animate: boolean) => void;
   /** Plain-JS camera for imperative math (paste placement, gesture ÷ zoom). */
   snapshot: () => Camera;
 };
@@ -77,12 +85,11 @@ export function useCamera(canvasId: string): {
   ty: SharedValue<number>;
   zoom: SharedValue<number>;
   zoomPercent: number;
-  /** False when nothing was saved: the camera starts at the world origin. */
-  restored: boolean;
   api: CameraApi;
 } {
-  const [saved] = useState(() => loadCamera(canvasId));
-  const initial: Camera = saved ?? { x: 0, y: 0, zoom: 1 };
+  const [initial] = useState<Camera>(
+    () => loadCamera(canvasId) ?? { x: 0, y: 0, zoom: 1 }
+  );
   const tx = useSharedValue(initial.x);
   const ty = useSharedValue(initial.y);
   const zoom = useSharedValue(initial.zoom);
@@ -192,6 +199,19 @@ export function useCamera(canvasId: string): {
         cancelAnimation(zoom);
         glideTarget = null;
       },
+      fitTo: (target, animate) => {
+        cancelAnimation(tx);
+        cancelAnimation(ty);
+        cancelAnimation(zoom);
+        glideTarget = null;
+        tx.value = target.x;
+        ty.value = target.y;
+        anchorX.value = target.x;
+        anchorY.value = target.y;
+        zoom.value = animate
+          ? withTiming(target.zoom, { duration: FIT_MS, easing: GLIDE_EASING })
+          : target.zoom;
+      },
       snapshot: () => ({ x: tx.value, y: ty.value, zoom: zoom.value }),
     };
     // Shared values are stable per mount; canvasId is fixed via key-remount.
@@ -211,5 +231,5 @@ export function useCamera(canvasId: string): {
     [canvasId]
   );
 
-  return { tx, ty, zoom, zoomPercent, restored: saved !== null, api };
+  return { tx, ty, zoom, zoomPercent, api };
 }

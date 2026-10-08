@@ -21,6 +21,7 @@ import { ThemedView } from '@/components/themed-view';
 import {
   GRID,
   chooseFocusTarget,
+  fitCamera,
   pasteRectFor,
   resizeRect,
   resizeRectFree,
@@ -28,6 +29,7 @@ import {
 } from '@/notes/canvas-math';
 import { deleteItemWithBlobs } from '@/notes/delete-item';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
+import { loadPinned, savePinned } from '@/notes/viewport-memory';
 import { useTheme } from '@/hooks/use-theme';
 import { createNoteId } from '@/utils/note-id';
 
@@ -113,9 +115,10 @@ export function CanvasView({
   store: NotesStore;
 }) {
   const theme = useTheme();
-  const { tx, ty, zoom, zoomPercent, restored, api } = useCamera(canvasId);
-  // A canvas never looked at opens on its centre (see the layout handler).
-  const centered = useRef(restored);
+  const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId);
+  // Until you move the camera yourself it keeps every card in view (see the
+  // auto-fit effect); moving it pins it, and Fit lets go again.
+  const [pinned, setPinnedState] = useState(() => loadPinned(canvasId));
   const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
   const [panning, setPanning] = useState(false);
   const [selectedId, setSelectedIdState] = useState<string | null>(null);
@@ -143,7 +146,7 @@ export function CanvasView({
   // Current values for the stable gesture handlers; synced every render.
   // selectedId/interaction are also written SYNCHRONOUSLY by the handlers so
   // a begin→change sequence within one frame never reads stale values.
-  const live = useRef({ items, selectedId, interaction, viewport });
+  const live = useRef({ items, selectedId, interaction, viewport, pinned });
   useEffect(() => {
     live.current.items = items;
     live.current.viewport = viewport;
@@ -151,6 +154,12 @@ export function CanvasView({
 
   // Stable handler set shared by items and chrome (identity never changes).
   const handlers = useMemo(() => {
+    const setPinned = (next: boolean) => {
+      if (live.current.pinned === next) return;
+      live.current.pinned = next;
+      setPinnedState(next);
+      savePinned(canvasId, next);
+    };
     const s = settleRef.current;
     const setSelected = (id: string | null) => {
       live.current.selectedId = id;
@@ -182,6 +191,9 @@ export function CanvasView({
       s.h.value = withTiming(to.h, SETTLE);
     };
     return {
+      /** You moved the camera: stop fitting the cards. */
+      pin: () => setPinned(true),
+      unpin: () => setPinned(false),
       select: setSelected,
       begin: (id: string) => {
         cancelSettle();
@@ -247,6 +259,7 @@ export function CanvasView({
   const onWheel = useCallback(
     (e: WheelEvent) => {
       e.preventDefault();
+      handlers.pin();
       const el = viewportRef.current as unknown as HTMLElement | null;
       if (!el || !('getBoundingClientRect' in el)) return;
       const rect = el.getBoundingClientRect();
@@ -267,7 +280,7 @@ export function CanvasView({
         api.panBy(-dx, -dy);
       }
     },
-    [api]
+    [api, handlers]
   );
   useWheel(viewportRef, onWheel);
 
@@ -278,6 +291,7 @@ export function CanvasView({
       .runOnJS(true)
       .onStart(() => {
         api.stopAll();
+        handlers.pin();
         setPanning(true);
       })
       .onChange((e) => api.panBy(e.changeX, e.changeY))
@@ -295,7 +309,10 @@ export function CanvasView({
       .onFinalize(() => setPanning(false));
     const pinch = Gesture.Pinch()
       .runOnJS(true)
-      .onStart(() => api.stopAll())
+      .onStart(() => {
+        api.stopAll();
+        handlers.pin();
+      })
       .onChange((e) =>
         api.pinchAt({ x: e.focalX, y: e.focalY }, e.scaleChange)
       );
@@ -343,13 +360,27 @@ export function CanvasView({
     onRedo: () => undoManager.redo(),
   });
 
+  // Auto-fit: while unpinned, every card added, moved or removed (and every
+  // viewport resize) reframes the canvas — at once on open, eased after.
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (pinned || viewport.w <= 0 || viewport.h <= 0) return;
+    api.fitTo(fitCamera(viewport, Object.values(items)), fitted.current);
+    fitted.current = true;
+  }, [pinned, viewport, items, api]);
+
   const viewportCenter = () => ({ x: viewport.w / 2, y: viewport.h / 2 });
-  const zoomStep = (direction: 1 | -1) =>
+  const zoomStep = (direction: 1 | -1) => {
+    handlers.pin();
     api.glideZoomBy(
       viewportCenter(),
       direction === 1 ? ZOOM_STEP : 1 / ZOOM_STEP
     );
-  const zoomReset = () => api.glideZoomTo(viewportCenter(), 1);
+  };
+  const zoomReset = () => {
+    handlers.pin();
+    api.glideZoomTo(viewportCenter(), 1);
+  };
 
   const sorted = Object.values(items).sort(
     (a, b) => a.z - b.z || a.id.localeCompare(b.id)
@@ -364,14 +395,12 @@ export function CanvasView({
       <View
         ref={viewportRef}
         style={[styles.viewport, webCursor(panning ? 'grabbing' : 'grab')]}
-        onLayout={(e) => {
-          const { width: w, height: h } = e.nativeEvent.layout;
-          setViewport({ w, h });
-          if (!centered.current && w > 0 && h > 0) {
-            centered.current = true;
-            api.panBy(w / 2, h / 2);
-          }
-        }}
+        onLayout={(e) =>
+          setViewport({
+            w: e.nativeEvent.layout.width,
+            h: e.nativeEvent.layout.height,
+          })
+        }
       >
         <DotGrid tx={tx} ty={ty} zoom={zoom} />
         <GestureDetector gesture={backgroundGesture}>
@@ -425,6 +454,7 @@ export function CanvasView({
           percent={zoomPercent}
           onStep={zoomStep}
           onReset={zoomReset}
+          onFit={pinned ? handlers.unpin : undefined}
         />
       </View>
     </ThemedView>

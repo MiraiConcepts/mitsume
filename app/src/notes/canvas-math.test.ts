@@ -1,6 +1,7 @@
 import {
   CENTER_SLOT,
   DECAY_DECELERATION,
+  FIT_MARGIN,
   FOCUS_MARGIN,
   GRID,
   PASTE_MAX_EDGE,
@@ -8,6 +9,7 @@ import {
   ZOOM_MIN,
   chooseFocusTarget,
   clampZoom,
+  fitCamera,
   imageSizeFor,
   pasteRectFor,
   placeBelow,
@@ -22,6 +24,8 @@ import {
   worldToScreen,
   zoomAtPoint,
 } from './canvas-math';
+
+import type { Rect } from './canvas-math';
 
 describe('snap', () => {
   it('rounds to the nearest grid multiple', () => {
@@ -372,5 +376,40 @@ describe('placeInRings', () => {
 
   it('moves out to the next ring once one is full', () => {
     expect(placeInRings(ringSlots(1))).toEqual(ringSlots(2)[0]);
+  });
+});
+
+describe('fitCamera', () => {
+  const viewport = { w: 1000, h: 800 };
+  const twoRings = ringSlots(2);
+  const fits = (camera: ReturnType<typeof fitCamera>, rect: Rect) => {
+    const left = rect.x * camera.zoom + camera.x;
+    const top = rect.y * camera.zoom + camera.y;
+    return (
+      left >= FIT_MARGIN - 0.01 &&
+      top >= FIT_MARGIN - 0.01 &&
+      left + rect.w * camera.zoom <= viewport.w - FIT_MARGIN + 0.01 &&
+      top + rect.h * camera.zoom <= viewport.h - FIT_MARGIN + 0.01
+    );
+  };
+
+  it('keeps the centre slot in the middle of the viewport', () => {
+    expect(fitCamera(viewport, [])).toMatchObject({ x: 500, y: 400 });
+  });
+
+  it('always frames at least two rings, even with no cards', () => {
+    const camera = fitCamera(viewport, []);
+    for (const slot of twoRings) expect(fits(camera, slot)).toBe(true);
+  });
+
+  it('zooms out to reach a card far from the centre', () => {
+    const far = { x: 2000, y: -1500, w: 192, h: 192 };
+    const camera = fitCamera(viewport, [far]);
+    expect(camera.zoom).toBeLessThan(fitCamera(viewport, []).zoom);
+    expect(fits(camera, far)).toBe(true);
+  });
+
+  it('never zooms in past 100%', () => {
+    expect(fitCamera({ w: 5000, h: 5000 }, []).zoom).toBe(1);
   });
 });
