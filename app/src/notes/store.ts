@@ -4,6 +4,7 @@ import { createNoteId } from '@/utils/note-id';
 
 import {
   CENTER_SLOT,
+  growCard,
   imageSizeFor,
   placeBelow,
   placeInRings,
@@ -263,6 +264,26 @@ export function createNotesStore(doc: Y.Doc) {
   };
 
   /**
+   * A text card growing (or shrinking back) to fit its text, shoving the
+   * cards in its column out of the way (see growCard). Follows the typing,
+   * so like typing it isn't a canvas undo step.
+   */
+  const setCardHeight = (leafId: string, id: string, h: number) => {
+    const items = itemsMapFor(leafId);
+    const yItem = items.get(id);
+    if (!yItem || yItem.get('h') === h) return;
+    const others = [...items.entries()]
+      .filter(([other]) => other !== id)
+      .map(([other, y]) => ({ id: other, rect: rectOf(y) }));
+    const { rect, moves } = growCard(rectOf(yItem), h, others);
+    doc.transact(() => {
+      yItem.set('y', rect.y);
+      yItem.set('h', rect.h);
+      for (const move of moves) items.get(move.id)?.set('y', move.y);
+    }, TYPING_ORIGIN);
+  };
+
+  /**
    * Splits a chunk where `---` was typed: it keeps `before`, and a new chunk
    * right after it gets `after`. Returns the new chunk's id.
    */
@@ -460,6 +481,7 @@ export function createNotesStore(doc: Y.Doc) {
     chunkOrder,
     insertTextChunk,
     setChunkText,
+    setCardHeight,
     splitChunk,
     mergeChunkUp,
     migrateNotepads,

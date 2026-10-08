@@ -381,6 +381,11 @@ export function CanvasView({
     fitted.current = true;
   }, [pinned, viewport, items, api]);
 
+  const fitHeight = useCallback(
+    (id: string, h: number) => store.setCardHeight(canvasId, id, h),
+    [store, canvasId]
+  );
+
   const viewportCenter = () => ({ x: viewport.w / 2, y: viewport.h / 2 });
   const zoomStep = (direction: 1 | -1) => {
     handlers.pin();
@@ -437,6 +442,13 @@ export function CanvasView({
             onMoveBy={handlers.moveBy}
             onEnd={handlers.end}
             onCancel={handlers.cancel}
+            // Not while it's being dragged, resized or eased into place:
+            // its height then belongs to the gesture.
+            onFitHeight={
+              (item.id === selectedId && interaction) || item.id === settlingId
+                ? undefined
+                : fitHeight
+            }
           />
         ))}
         {ghost && (

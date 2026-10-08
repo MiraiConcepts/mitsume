@@ -11,6 +11,7 @@ import {
   chooseFocusTarget,
   clampZoom,
   fitCamera,
+  growCard,
   imageSizeFor,
   pasteRectFor,
   placeBelow,
@@ -414,5 +415,36 @@ describe('fitCamera', () => {
   it('never zooms in past the 100% of the readout', () => {
     expect(fitCamera({ w: 5000, h: 5000 }, []).zoom).toBe(HOME_ZOOM);
     expect(zoomPercent(HOME_ZOOM)).toBe(100);
+  });
+});
+
+describe('growCard', () => {
+  const [top, , right] = ringSlots(1);
+  const below = (rect: Rect, rows: number) => ({
+    ...rect,
+    y: rect.y + rows * (rect.h + GRID),
+  });
+
+  it('grows down from the centre row, pushing its column down', () => {
+    const under = { id: 'under', rect: below(right, 1) };
+    const aside = { id: 'aside', rect: { ...right, x: right.x + 500 } };
+    const { rect, moves } = growCard(right, right.h + 64, [under, aside]);
+    expect(rect).toEqual({ ...right, h: right.h + 64 });
+    expect(moves).toEqual([{ id: 'under', y: under.rect.y + 64 }]);
+  });
+
+  it('grows up above the centre, clear of the centre slot', () => {
+    const over = { id: 'over', rect: below(top, -1) };
+    const { rect, moves } = growCard(top, top.h + 64, [over]);
+    expect(rect.y + rect.h).toBe(top.y + top.h);
+    expect(rect.y + rect.h).toBeLessThanOrEqual(CENTER_SLOT.y);
+    expect(moves).toEqual([{ id: 'over', y: over.rect.y - 64 }]);
+  });
+
+  it('pulls the column back when it shrinks', () => {
+    const tall = { ...right, h: right.h + 64 };
+    const under = { id: 'under', rect: below(tall, 1) };
+    const { moves } = growCard(tall, right.h, [under]);
+    expect(moves).toEqual([{ id: 'under', y: under.rect.y - 64 }]);
   });
 });

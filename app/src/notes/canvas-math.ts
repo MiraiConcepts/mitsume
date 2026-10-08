@@ -320,3 +320,30 @@ export const fitCamera = (viewport: Size, items: readonly Rect[]): Camera => {
   );
   return { x: viewport.w / 2, y: viewport.h / 2, zoom };
 };
+
+/**
+ * A card changing height to `h`, and the cards it shoves: like a column
+ * layout, everything beyond it in its column moves by the change, so
+ * nothing ends up covered. It grows away from the centre — cards above the
+ * centre slot's row grow (and push) upward, the rest downward — so the
+ * centre slot, which never moves, is never covered either. Shrinking pulls
+ * the same cards back.
+ */
+export const growCard = (
+  card: Rect,
+  h: number,
+  others: readonly { id: string; rect: Rect }[]
+): { rect: Rect; moves: { id: string; y: number }[] } => {
+  const delta = h - card.h;
+  const up = card.y < CENTER_SLOT.y;
+  const inColumn = (rect: Rect) =>
+    rect.x < card.x + card.w && card.x < rect.x + rect.w;
+  const beyond = (rect: Rect) =>
+    up ? rect.y + rect.h <= card.y : rect.y >= card.y + card.h;
+  return {
+    rect: { ...card, y: up ? card.y - delta : card.y, h },
+    moves: others
+      .filter(({ rect }) => inColumn(rect) && beyond(rect))
+      .map(({ id, rect }) => ({ id, y: rect.y + (up ? -delta : delta) })),
+  };
+};

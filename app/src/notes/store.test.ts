@@ -161,6 +161,16 @@ describe('createNotesStore', () => {
       expect(store.getItem(L, c)).toMatchObject(third);
     });
 
+    it('grows a text card to fit, outside the canvas undo', () => {
+      const store = setup();
+      const undo = store.createUndoManager(L);
+      const a = store.insertTextChunk(L, null, 'a');
+      store.setCardHeight(L, a, 480);
+      expect(store.getItem(L, a)!.h).toBe(480);
+      undo.undo();
+      expect(store.getItem(L, a)!.h).toBe(480);
+    });
+
     it('splits a chunk where --- was typed', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'one\n---\ntwo');
