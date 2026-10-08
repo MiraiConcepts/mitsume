@@ -1,8 +1,9 @@
 import { Image } from 'expo-image';
-import { useMemo } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { useId, useMemo, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -11,7 +12,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 
-import type { Rect } from '@/notes/canvas-math';
+import type { Rect as WorldRect, Size } from '@/notes/canvas-math';
 import type { CanvasItem as CanvasItemData } from '@/notes/types';
 import type { SettleRect } from './settle';
 import type { SharedValue } from 'react-native-reanimated';
@@ -47,7 +48,7 @@ export function CanvasItem({
   onCancel,
 }: {
   item: CanvasItemData;
-  rect: Rect;
+  rect: WorldRect;
   settling: boolean;
   settle: SettleRect;
   tx: SharedValue<number>;
@@ -117,16 +118,93 @@ function ImageCard({ hash }: { hash: string }) {
   );
 }
 
-/** A text chunk's card: its text, cut off where the card ends. */
+/** Card text starts at this size and shrinks, down to FONT_MIN, to fit. */
+const FONT_MAX = 14;
+const FONT_MIN = 9;
+const LINE_HEIGHT = 20 / 14;
+/** Each correction when the estimate still overflows. */
+const SHRINK_STEP = 0.92;
+
+/**
+ * A text chunk's card: its text at the largest size that fits the card.
+ * The text is measured once at full size (hidden), which gives a first
+ * estimate — wrapped text's height grows with the square of its size — and
+ * the shown text steps down from there while it still overflows. Text too
+ * long even at FONT_MIN is cut off under a fade, so the card reads as
+ * "there's more".
+ */
 function TextCard({ text }: { text: string }) {
   const theme = useTheme();
+  const [box, setBox] = useState<Size | null>(null);
+  // Full-size height of the text. While a new text is being measured the
+  // last one stands in, so typing never blanks the card.
+  const [height, setHeight] = useState<number | null>(null);
+  // Corrections on top of the estimate made from this height only.
+  const [shrink, setShrink] = useState({ height, by: 1 });
+  const [cut, setCut] = useState(false);
+
+  const by = shrink.height === height ? shrink.by : 1;
+  const estimate =
+    box && height && height > box.h
+      ? FONT_MAX * Math.sqrt(box.h / height)
+      : FONT_MAX;
+  const size = Math.max(FONT_MIN, Math.min(FONT_MAX, estimate * by));
+  const font = { fontSize: size, lineHeight: size * LINE_HEIGHT };
+
+  const onShown = (shown: number) => {
+    if (!box || height === null) return;
+    const over = shown > box.h + 0.5;
+    if (over && size > FONT_MIN) setShrink({ height, by: by * SHRINK_STEP });
+    setCut(over && size <= FONT_MIN);
+  };
+
   return (
     <ThemedView
       type="backgroundElement"
       style={[styles.textCard, { borderColor: theme.backgroundSelected }]}
     >
-      <ThemedText style={styles.text}>{text}</ThemedText>
+      <View
+        style={styles.textBox}
+        onLayout={(e) => {
+          const { width: w, height: h } = e.nativeEvent.layout;
+          setBox((prev) => (prev?.w === w && prev.h === h ? prev : { w, h }));
+        }}
+      >
+        {box && (
+          <ThemedText
+            style={[styles.text, styles.measure, { width: box.w }]}
+            onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+          >
+            {text}
+          </ThemedText>
+        )}
+        <ThemedText
+          style={[styles.text, font, height === null && styles.hidden]}
+          onLayout={(e) => onShown(e.nativeEvent.layout.height)}
+        >
+          {text}
+        </ThemedText>
+      </View>
+      {cut && <Fade color={theme.backgroundElement} />}
     </ThemedView>
+  );
+}
+
+/** Fades the card's last lines out into its background. */
+function Fade({ color }: { color: string }) {
+  // Ids are page-wide on web: one gradient per card, and url(#…) only
+  // takes plain id characters.
+  const id = `fade${useId().replace(/[^\w-]/g, '')}`;
+  return (
+    <Svg style={styles.fade} width="100%" height="100%">
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={color} stopOpacity={0} />
+          <Stop offset="1" stopColor={color} stopOpacity={1} />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
   );
 }
 
@@ -155,9 +233,29 @@ const styles = StyleSheet.create({
     // card never starts a text selection.
     pointerEvents: 'none',
   },
+  textBox: {
+    flex: 1,
+    overflow: 'hidden',
+  },
   text: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: FONT_MAX,
+    lineHeight: FONT_MAX * LINE_HEIGHT,
+  },
+  measure: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    opacity: 0,
+  },
+  hidden: {
+    opacity: 0,
+  },
+  fade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '25%',
   },
   placeholder: {
     width: '100%',
