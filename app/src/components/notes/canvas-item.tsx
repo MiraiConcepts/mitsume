@@ -172,6 +172,8 @@ function TextCard({ text }: { text: string }) {
       >
         {box && (
           <ThemedText
+            // A measuring copy: invisible, and not read out twice.
+            aria-hidden
             style={[styles.text, styles.measure, { width: box.w }]}
             onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
           >
