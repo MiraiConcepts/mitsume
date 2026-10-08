@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -37,10 +38,15 @@ const SPLIT = /(^|\n)---[ \t]*(\n|$)/;
 /** Where the caret should go once the field it belongs to has rendered. */
 type Focus = { id: string; caret: number };
 
+/** Within this many px of the end counts as reading the latest note. */
+const AT_END_SLOP = 24;
+
 /**
  * A leaf's notes: its chunks in notes order, each one a card on the canvas
  * too. Text chunks are plain fields, image chunks show the picture, and a
- * thin line separates them. Typing `---` on its own line splits a chunk;
+ * thin line separates them. Laid out like a chat: the newest chunk sits at
+ * the bottom, the stack is pinned there with the free space above it, and
+ * the pane keeps the latest chunk in view unless you've scrolled up. Typing `---` on its own line splits a chunk;
  * Backspace at the start of one merges it into the text chunk above. Mount
  * with key={leafId} — a fresh instance per leaf, like the canvas.
  */
@@ -73,6 +79,10 @@ export function Notepad({
   const tail = !last || !isTextItem(last);
 
   const fields = useRef(new Map<string, TextInput>());
+  const tailField = useRef<TextInput>(null);
+  const scroller = useRef<ScrollView>(null);
+  // Following the latest chunk: true until you scroll away from the end.
+  const atEnd = useRef(true);
   const pendingFocus = useRef<Focus | null>(null);
   // The chunk an image pasted into the notes goes after: the focused one,
   // or (from the tail field) the last; undefined when no field is focused.
@@ -138,12 +148,34 @@ export function Notepad({
   );
   usePasteImages(onIngested, 'text');
 
+  // Clicking the free space above the notes carries on at their end.
+  const focusEnd = () => {
+    const field = tail ? tailField.current : fields.current.get(last.id);
+    if (!field) return;
+    field.focus();
+    if (!tail && isTextItem(last)) setCaret(field, last.text.length);
+  };
+
   const textStyle: TextStyle[] = [styles.text, { color: theme.text }];
 
   return (
     <ThemedView style={styles.root}>
       <ScrollView
+        ref={scroller}
         keyboardShouldPersistTaps="handled"
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } =
+            e.nativeEvent;
+          atEnd.current =
+            contentOffset.y + layoutMeasurement.height >=
+            contentSize.height - AT_END_SLOP;
+        }}
+        scrollEventThrottle={64}
+        // Opening the leaf, and every chunk added or grown while you're at
+        // the end, brings the end into view.
+        onContentSizeChange={() => {
+          if (atEnd.current) scroller.current?.scrollToEnd({ animated: false });
+        }}
         contentContainerStyle={[
           styles.column,
           {
@@ -153,13 +185,14 @@ export function Notepad({
           },
         ]}
       >
+        <Pressable
+          style={styles.grow}
+          onPress={focusEnd}
+          // Keyboard focus belongs to the fields, not this filler.
+          focusable={false}
+        />
         {chunks.map((item, index) => (
-          <View
-            key={item.id}
-            // The last text chunk fills the rest of the pane, so a click
-            // anywhere below the notes lands in it.
-            style={!tail && index === chunks.length - 1 && styles.grow}
-          >
+          <View key={item.id}>
             {index > 0 && (
               <View
                 style={[
@@ -171,11 +204,7 @@ export function Notepad({
             {isTextItem(item) ? (
               <TextChunk
                 item={item}
-                style={
-                  !tail && index === chunks.length - 1
-                    ? [...textStyle, styles.grow]
-                    : textStyle
-                }
+                style={textStyle}
                 placeholder={chunks.length === 1 ? 'Start typing…' : undefined}
                 placeholderColor={theme.textSecondary}
                 register={(field) => {
@@ -199,6 +228,7 @@ export function Notepad({
         ))}
         {tail && (
           <TextInput
+            ref={tailField}
             value=""
             onChangeText={onTailChange}
             multiline
@@ -214,7 +244,7 @@ export function Notepad({
             onBlur={() => {
               pasteAfter.current = undefined;
             }}
-            style={[...textStyle, styles.grow, last && styles.tailAfterImage]}
+            style={[...textStyle, last && styles.tailAfterImage]}
           />
         )}
       </ScrollView>
