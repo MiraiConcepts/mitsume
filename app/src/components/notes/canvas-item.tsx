@@ -119,9 +119,9 @@ function ImageCard({ hash }: { hash: string }) {
 }
 
 /** Card text starts at this size and shrinks, down to FONT_MIN, to fit. */
-const FONT_MAX = 14;
-const FONT_MIN = 9;
-const LINE_HEIGHT = 20 / 14;
+const FONT_MAX = 18;
+const FONT_MIN = 12;
+const LINE_HEIGHT = 1.4;
 /** Each correction when the estimate still overflows. */
 const SHRINK_STEP = 0.92;
 
