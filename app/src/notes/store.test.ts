@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 
+import { ringSlots } from './canvas-math';
 import { DEFAULT_LEAF_ID, createNotesStore } from './store';
 
 import type { ImageItem, IngestedImage, TextItem } from './types';
@@ -144,17 +145,20 @@ describe('createNotesStore', () => {
       expect(store.chunkOrder(L)).toEqual([first, 'a-1', 'b-2']);
     });
 
-    it('adds text chunks in order, each card below the one above', () => {
+    it('adds text chunks in order, each card in the next free ring slot', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'a');
       const b = store.insertTextChunk(L, a, 'b');
       const c = store.insertTextChunk(L, a, 'c');
       expect(store.chunkOrder(L)).toEqual([a, c, b]);
-      const cardA = store.getItem(L, a)!;
-      const cardC = store.getItem(L, c)!;
-      expect(cardA).toMatchObject({ kind: 'text', text: 'a', x: 32, y: 32 });
-      expect(cardC.x).toBe(cardA.x);
-      expect(cardC.y).toBeGreaterThanOrEqual(cardA.y + cardA.h);
+      const [first, second, third] = ringSlots(1);
+      expect(store.getItem(L, a)).toMatchObject({
+        kind: 'text',
+        text: 'a',
+        ...first,
+      });
+      expect(store.getItem(L, b)).toMatchObject(second);
+      expect(store.getItem(L, c)).toMatchObject(third);
     });
 
     it('splits a chunk where --- was typed', () => {

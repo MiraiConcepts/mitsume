@@ -1,4 +1,5 @@
 import {
+  CENTER_SLOT,
   DECAY_DECELERATION,
   FOCUS_MARGIN,
   GRID,
@@ -10,9 +11,11 @@ import {
   imageSizeFor,
   pasteRectFor,
   placeBelow,
+  placeInRings,
   projectDecay,
   resizeRect,
   resizeRectFree,
+  ringSlots,
   screenToWorld,
   snap,
   snapSize,
@@ -310,5 +313,64 @@ describe('placeBelow', () => {
     const rect = placeBelow(anchor, size, [anchor, blocker]);
     expect(rect.y).toBeGreaterThanOrEqual(blocker.y + blocker.h);
     expect(rect.y % GRID).toBe(0);
+  });
+});
+
+describe('ringSlots', () => {
+  it('rings the centre slot with 8, then 16, square slots on the grid', () => {
+    expect(ringSlots(1)).toHaveLength(8);
+    expect(ringSlots(2)).toHaveLength(16);
+    for (const slot of [CENTER_SLOT, ...ringSlots(1), ...ringSlots(2)]) {
+      expect(slot.w).toBe(slot.h);
+      expect(Math.abs(slot.x % GRID)).toBe(0);
+      expect(Math.abs(slot.y % GRID)).toBe(0);
+    }
+  });
+
+  it('starts at the top middle and goes clockwise', () => {
+    const [top, topRight, right] = ringSlots(1);
+    expect(top.x).toBe(CENTER_SLOT.x);
+    expect(top.y).toBeLessThan(CENTER_SLOT.y);
+    expect(topRight.x).toBeGreaterThan(CENTER_SLOT.x);
+    expect(topRight.y).toBe(top.y);
+    expect(right.y).toBe(CENTER_SLOT.y);
+    expect(ringSlots(1).at(-1)).toMatchObject({ y: top.y });
+  });
+
+  it('never overlaps the centre or another slot', () => {
+    const all = [CENTER_SLOT, ...ringSlots(1), ...ringSlots(2)];
+    const keys = new Set(all.map((r) => `${r.x},${r.y}`));
+    expect(keys.size).toBe(all.length);
+    for (const slot of ringSlots(1))
+      expect(
+        Math.max(
+          Math.abs(slot.x - CENTER_SLOT.x),
+          Math.abs(slot.y - CENTER_SLOT.y)
+        )
+      ).toBeGreaterThanOrEqual(CENTER_SLOT.w + GRID);
+  });
+});
+
+describe('placeInRings', () => {
+  const [first, second, third] = ringSlots(1);
+
+  it('fills the first ring in order', () => {
+    expect(placeInRings([])).toEqual(first);
+    expect(placeInRings([first])).toEqual(second);
+    expect(placeInRings([first, second])).toEqual(third);
+  });
+
+  it('refills a slot a card was moved off', () => {
+    const movedAway = { ...first, x: 5000, y: 5000 };
+    expect(placeInRings([movedAway, second])).toEqual(first);
+  });
+
+  it('skips a slot any card overlaps, even partly', () => {
+    const nudged = { ...first, x: first.x + 2 * GRID };
+    expect(placeInRings([nudged])).toEqual(third);
+  });
+
+  it('moves out to the next ring once one is full', () => {
+    expect(placeInRings(ringSlots(1))).toEqual(ringSlots(2)[0]);
   });
 });

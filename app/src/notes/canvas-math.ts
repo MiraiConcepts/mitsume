@@ -235,3 +235,51 @@ export const placeBelow = (
   }
   return rect;
 };
+
+/** Side of a ring slot: a new text card, 6 × 6 grid cells. */
+export const SLOT = 192;
+/** Slot to slot: a card plus a one-cell gap, so every slot stays on the grid. */
+const SLOT_PITCH = SLOT + GRID;
+
+/** The slot `col` across and `row` down from the centre one. */
+const slotRect = (col: number, row: number): Rect => ({
+  x: col * SLOT_PITCH - SLOT / 2,
+  y: row * SLOT_PITCH - SLOT / 2,
+  w: SLOT,
+  h: SLOT,
+});
+
+/** The middle of every canvas: the logo's slot, never given to a card. */
+export const CENTER_SLOT = slotRect(0, 0);
+
+/**
+ * The slots of ring `ring` (1 = the eight around the centre) in fill order:
+ * top-middle first, then clockwise.
+ */
+export const ringSlots = (ring: number): Rect[] => {
+  const cells: [number, number][] = [];
+  for (let col = -ring; col < ring; col += 1) cells.push([col, -ring]);
+  for (let row = -ring; row < ring; row += 1) cells.push([ring, row]);
+  for (let col = ring; col > -ring; col -= 1) cells.push([col, ring]);
+  for (let row = ring; row > -ring; row -= 1) cells.push([-ring, row]);
+  const top = cells.findIndex(([col, row]) => col === 0 && row === -ring);
+  return [...cells.slice(top), ...cells.slice(0, top)].map(([col, row]) =>
+    slotRect(col, row)
+  );
+};
+
+/**
+ * Where a new text card lands: the first slot, ring by ring outward from the
+ * centre, that no card overlaps. Cards moved off their slots free them, and
+ * any card sitting on one fills it, so the canvas crowds in around the
+ * middle whatever has been dragged where. Always ends: past the farthest
+ * card every slot is free.
+ */
+export const placeInRings = (others: readonly Rect[]): Rect => {
+  for (let ring = 1; ; ring += 1) {
+    const slot = ringSlots(ring).find(
+      (rect) => !others.some((other) => overlaps(rect, other))
+    );
+    if (slot) return slot;
+  }
+};

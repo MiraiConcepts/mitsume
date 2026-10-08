@@ -2,7 +2,12 @@ import * as Y from 'yjs';
 
 import { createNoteId } from '@/utils/note-id';
 
-import { imageSizeFor, placeBelow } from './canvas-math';
+import {
+  CENTER_SLOT,
+  imageSizeFor,
+  placeBelow,
+  placeInRings,
+} from './canvas-math';
 import { diffEdit } from './text-edit';
 
 import type { Rect } from './canvas-math';
@@ -21,9 +26,6 @@ export const UI_ORIGIN = Symbol('mitsume-ui');
  * undo, and ctrl+Z on the canvas should never unpick what you typed.
  */
 export const TYPING_ORIGIN = Symbol('mitsume-typing');
-
-/** A new text card: 8 × 4 grid cells. */
-export const TEXT_CARD_SIZE = { w: 256, h: 128 };
 
 export const DEFAULT_LEAF_ID = 'default';
 export const DEFAULT_LEAF_ICON = 'book';
@@ -193,7 +195,7 @@ export function createNotesStore(doc: Y.Doc) {
     h: yItem.get('h') as number,
   });
 
-  /** Where a card added from the notes after `afterId` lands on the canvas. */
+  /** Where an image added from the notes after `afterId` lands on the canvas. */
   const placeAfter = (
     leafId: string,
     afterId: string | null,
@@ -201,12 +203,16 @@ export function createNotesStore(doc: Y.Doc) {
   ): Rect => {
     const items = itemsMapFor(leafId);
     const anchor = afterId ? items.get(afterId) : undefined;
-    return placeBelow(
-      anchor ? rectOf(anchor) : null,
-      size,
-      [...items.values()].map(rectOf)
-    );
+    // The centre slot counts as taken: it's the logo's, never a card's.
+    return placeBelow(anchor ? rectOf(anchor) : null, size, [
+      CENTER_SLOT,
+      ...[...items.values()].map(rectOf),
+    ]);
   };
+
+  /** Where a new text card lands: the first free slot around the centre. */
+  const placeText = (leafId: string): Rect =>
+    placeInRings([...itemsMapFor(leafId).values()].map(rectOf));
 
   const putTextItem = (
     leafId: string,
@@ -243,12 +249,7 @@ export function createNotesStore(doc: Y.Doc) {
   ): string => {
     const id = createNoteId();
     doc.transact(() => {
-      putTextItem(
-        leafId,
-        id,
-        placeAfter(leafId, afterId, TEXT_CARD_SIZE),
-        text
-      );
+      putTextItem(leafId, id, placeText(leafId), text);
       listAfter(leafId, afterId, id);
     }, TYPING_ORIGIN);
     return id;
@@ -275,7 +276,7 @@ export function createNotesStore(doc: Y.Doc) {
     doc.transact(() => {
       const text = textOf(leafId, id);
       if (text) applyText(text, before);
-      putTextItem(leafId, newId, placeAfter(leafId, id, TEXT_CARD_SIZE), after);
+      putTextItem(leafId, newId, placeText(leafId), after);
       listAfter(leafId, id, newId);
     }, TYPING_ORIGIN);
     return newId;
@@ -318,12 +319,7 @@ export function createNotesStore(doc: Y.Doc) {
       const id = `notepad-${leafId}`;
       doc.transact(() => {
         if (!itemsMapFor(leafId).has(id))
-          putTextItem(
-            leafId,
-            id,
-            placeAfter(leafId, null, TEXT_CARD_SIZE),
-            notepad.toString()
-          );
+          putTextItem(leafId, id, placeText(leafId), notepad.toString());
         listAfter(leafId, null, id);
         notepad.delete(0, notepad.length);
       });
