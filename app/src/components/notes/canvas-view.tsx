@@ -20,6 +20,7 @@ import {
 import { ThemedView } from '@/components/themed-view';
 import {
   GRID,
+  HOME_ZOOM,
   chooseFocusTarget,
   fitCamera,
   pasteRectFor,
@@ -28,6 +29,7 @@ import {
   snap,
 } from '@/notes/canvas-math';
 import { deleteItemWithBlobs } from '@/notes/delete-item';
+import { isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { loadPinned, savePinned } from '@/notes/viewport-memory';
 import { useTheme } from '@/hooks/use-theme';
@@ -126,7 +128,17 @@ export function CanvasView({
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const viewportRef = useRef<View>(null);
 
-  const items = useYSnapshot<CanvasItems>(store.itemsMapFor(canvasId));
+  const allItems = useYSnapshot<CanvasItems>(store.itemsMapFor(canvasId));
+  // An empty note has no card until you type into it (its slot stays held).
+  const items = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(allItems).filter(
+          ([, item]) => !(isTextItem(item) && item.text === '')
+        )
+      ),
+    [allItems]
+  );
 
   // The one in-flight settle animation (single interacting item at a time).
   const settle = {
@@ -379,7 +391,7 @@ export function CanvasView({
   };
   const zoomReset = () => {
     handlers.pin();
-    api.glideZoomTo(viewportCenter(), 1);
+    api.glideZoomTo(viewportCenter(), HOME_ZOOM);
   };
 
   const sorted = Object.values(items).sort(

@@ -4,6 +4,7 @@ import {
   FIT_MARGIN,
   FOCUS_MARGIN,
   GRID,
+  HOME_ZOOM,
   PASTE_MAX_EDGE,
   ZOOM_MAX,
   ZOOM_MIN,
@@ -23,6 +24,7 @@ import {
   snapSize,
   worldToScreen,
   zoomAtPoint,
+  zoomPercent,
 } from './canvas-math';
 
 import type { Rect } from './canvas-math';
@@ -409,7 +411,8 @@ describe('fitCamera', () => {
     expect(fits(camera, far)).toBe(true);
   });
 
-  it('never zooms in past 100%', () => {
-    expect(fitCamera({ w: 5000, h: 5000 }, []).zoom).toBe(1);
+  it('never zooms in past the 100% of the readout', () => {
+    expect(fitCamera({ w: 5000, h: 5000 }, []).zoom).toBe(HOME_ZOOM);
+    expect(zoomPercent(HOME_ZOOM)).toBe(100);
   });
 });

@@ -16,7 +16,11 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { clampZoom, projectDecay } from '@/notes/canvas-math';
+import {
+  clampZoom,
+  projectDecay,
+  zoomPercent as percentOf,
+} from '@/notes/canvas-math';
 import {
   loadCamera,
   saveCameraDebounced,
@@ -95,9 +99,7 @@ export function useCamera(canvasId: string): {
   const zoom = useSharedValue(initial.zoom);
   const anchorX = useSharedValue(0);
   const anchorY = useSharedValue(0);
-  const [zoomPercent, setZoomPercent] = useState(
-    Math.round(initial.zoom * 100)
-  );
+  const [zoomPercent, setZoomPercent] = useState(percentOf(initial.zoom));
 
   // Exact anchoring: every zoom change (glide frame or pinch event) shifts the
   // translation so the world point under the anchor stays fixed on screen.
@@ -113,7 +115,7 @@ export function useCamera(canvasId: string): {
 
   // Mirror the rounded percentage for the ZoomControl label.
   useAnimatedReaction(
-    () => Math.round(zoom.value * 100),
+    () => percentOf(zoom.value),
     (pct, prev) => {
       if (prev !== null && pct !== prev) runOnJS(setZoomPercent)(pct);
     }

@@ -7,7 +7,7 @@ import { Spacing } from '@/constants/theme';
 /**
  * Discreet zoom readout in the canvas corner: − / current % / +, and Fit
  * while the camera is pinned (it goes back to fitting the cards). Tapping
- * the percentage resets to 100%.
+ * the percentage goes back to 100% (HOME_ZOOM).
  */
 export function ZoomControl({
   percent,

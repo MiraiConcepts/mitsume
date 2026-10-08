@@ -7,6 +7,15 @@
 export const GRID = 32;
 export const ZOOM_MIN = 0.1;
 export const ZOOM_MAX = 4;
+/**
+ * The zoom the readout calls 100%: two rings around the centre fit a
+ * typical window, and the auto-fit never zooms in past it.
+ */
+export const HOME_ZOOM = 0.65;
+
+/** A zoom as the readout shows it (HOME_ZOOM reads 100%). */
+export const zoomPercent = (zoom: number): number =>
+  Math.round((zoom / HOME_ZOOM) * 100);
 /** Long-edge cap (world px) for newly pasted images. */
 export const PASTE_MAX_EDGE = 640;
 
@@ -291,7 +300,7 @@ export const FIT_MARGIN = 48;
 
 /**
  * The auto-fit camera: centre slot in the middle of the viewport, zoomed to
- * show every card and never less than two rings, at most 100%. Each axis
+ * show every card and never less than two rings, at most HOME_ZOOM. Each axis
  * reaches as far out as the farthest card on that side or the other, so the
  * logo stays centred while a wide viewport still uses its width.
  */
@@ -304,7 +313,7 @@ export const fitCamera = (viewport: Size, items: readonly Rect[]): Camera => {
   }
   const zoom = clampZoom(
     Math.min(
-      1,
+      HOME_ZOOM,
       (viewport.w - 2 * FIT_MARGIN) / (2 * halfW),
       (viewport.h - 2 * FIT_MARGIN) / (2 * halfH)
     )
