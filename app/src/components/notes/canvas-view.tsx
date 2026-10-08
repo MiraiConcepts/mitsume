@@ -32,6 +32,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { createNoteId } from '@/utils/note-id';
 
 import { CanvasItem } from './canvas-item';
+import { CenterMark } from './center-mark';
 import { DotGrid } from './dot-grid';
 import { GhostRect } from './ghost-rect';
 import { SelectionChrome } from './selection-chrome';
@@ -112,7 +113,9 @@ export function CanvasView({
   store: NotesStore;
 }) {
   const theme = useTheme();
-  const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId);
+  const { tx, ty, zoom, zoomPercent, restored, api } = useCamera(canvasId);
+  // A canvas never looked at opens on its centre (see the layout handler).
+  const centered = useRef(restored);
   const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
   const [panning, setPanning] = useState(false);
   const [selectedId, setSelectedIdState] = useState<string | null>(null);
@@ -361,17 +364,20 @@ export function CanvasView({
       <View
         ref={viewportRef}
         style={[styles.viewport, webCursor(panning ? 'grabbing' : 'grab')]}
-        onLayout={(e) =>
-          setViewport({
-            w: e.nativeEvent.layout.width,
-            h: e.nativeEvent.layout.height,
-          })
-        }
+        onLayout={(e) => {
+          const { width: w, height: h } = e.nativeEvent.layout;
+          setViewport({ w, h });
+          if (!centered.current && w > 0 && h > 0) {
+            centered.current = true;
+            api.panBy(w / 2, h / 2);
+          }
+        }}
       >
         <DotGrid tx={tx} ty={ty} zoom={zoom} />
         <GestureDetector gesture={backgroundGesture}>
           <View style={styles.surface} collapsable={false} />
         </GestureDetector>
+        <CenterMark tx={tx} ty={ty} zoom={zoom} />
         {sorted.map((item) => (
           <CanvasItem
             key={item.id}

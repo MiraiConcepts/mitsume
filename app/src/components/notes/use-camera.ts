@@ -77,11 +77,12 @@ export function useCamera(canvasId: string): {
   ty: SharedValue<number>;
   zoom: SharedValue<number>;
   zoomPercent: number;
+  /** False when nothing was saved: the camera starts at the world origin. */
+  restored: boolean;
   api: CameraApi;
 } {
-  const [initial] = useState<Camera>(
-    () => loadCamera(canvasId) ?? { x: 0, y: 0, zoom: 1 }
-  );
+  const [saved] = useState(() => loadCamera(canvasId));
+  const initial: Camera = saved ?? { x: 0, y: 0, zoom: 1 };
   const tx = useSharedValue(initial.x);
   const ty = useSharedValue(initial.y);
   const zoom = useSharedValue(initial.zoom);
@@ -210,5 +211,5 @@ export function useCamera(canvasId: string): {
     [canvasId]
   );
 
-  return { tx, ty, zoom, zoomPercent, api };
+  return { tx, ty, zoom, zoomPercent, restored: saved !== null, api };
 }
