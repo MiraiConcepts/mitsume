@@ -19,11 +19,9 @@ import {
 
 import { ThemedView } from '@/components/themed-view';
 import {
-  GRID,
   HOME_ZOOM,
   chooseFocusTarget,
   fitCamera,
-  pasteRectFor,
   resizeRect,
   resizeRectFree,
   snap,
@@ -33,7 +31,6 @@ import { isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { loadPinned, savePinned } from '@/notes/viewport-memory';
 import { useTheme } from '@/hooks/use-theme';
-import { createNoteId } from '@/utils/note-id';
 
 import { CanvasItem } from './canvas-item';
 import { CenterMark } from './center-mark';
@@ -337,27 +334,14 @@ export function CanvasView({
     return Gesture.Simultaneous(pan, pinch, deselect);
   }, [api, handlers]);
 
+  // Pasted images take ring slots like any card, and their chunks go at
+  // the end of the notes; the last one pasted ends up selected.
   const onIngested = useCallback(
-    (image: IngestedImage, index: number) => {
+    (image: IngestedImage) => {
       undoManager.stopCapturing();
-      const rect = pasteRectFor(
-        { w: image.displayW, h: image.displayH },
-        viewport,
-        api.snapshot()
-      );
-      const id = createNoteId();
-      store.addItem(canvasId, {
-        id,
-        x: rect.x + index * GRID,
-        y: rect.y + index * GRID,
-        w: rect.w,
-        h: rect.h,
-        z: store.nextZ(canvasId),
-        ...image,
-      });
-      handlers.select(id);
+      handlers.select(store.addImageChunk(canvasId, undefined, image));
     },
-    [undoManager, viewport, api, store, canvasId, handlers]
+    [undoManager, store, canvasId, handlers]
   );
   usePasteImages(onIngested);
 

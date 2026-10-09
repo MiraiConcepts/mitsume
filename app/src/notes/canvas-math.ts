@@ -16,8 +16,6 @@ export const HOME_ZOOM = 0.65;
 /** A zoom as the readout shows it (HOME_ZOOM reads 100%). */
 export const zoomPercent = (zoom: number): number =>
   Math.round((zoom / HOME_ZOOM) * 100);
-/** Long-edge cap (world px) for newly pasted images. */
-export const PASTE_MAX_EDGE = 640;
 
 export type Camera = { x: number; y: number; zoom: number };
 export type Point = { x: number; y: number };
@@ -184,66 +182,8 @@ export const chooseFocusTarget = (
   return null;
 };
 
-/**
- * World size for a pasted image: long edge capped at PASTE_MAX_EDGE, width
- * snapped to the grid with height following the exact aspect ratio (strict
- * aspect lock beats double-snapped drift).
- */
-export const imageSizeFor = (natural: Size): Size => {
-  const cap = Math.min(1, PASTE_MAX_EDGE / Math.max(natural.w, natural.h));
-  const w = snapSize(natural.w * cap);
-  return { w, h: Math.max(1, Math.round(w * (natural.h / natural.w))) };
-};
-
-/**
- * World rect for an image pasted onto the canvas: imageSizeFor, centered in
- * the viewport with the top-left corner snapped.
- */
-export const pasteRectFor = (
-  natural: Size,
-  viewport: Size,
-  camera: Camera
-): Rect => {
-  const { w, h } = imageSizeFor(natural);
-  const center = screenToWorld(camera, {
-    x: viewport.w / 2,
-    y: viewport.h / 2,
-  });
-  return { x: snap(center.x - w / 2), y: snap(center.y - h / 2), w, h };
-};
-
-/** Next grid line at or below v (bottoms of aspect-locked images are off-grid). */
-const snapUp = (v: number): number => Math.ceil(v / GRID) * GRID;
-
 const overlaps = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
-/**
- * Where a card added from the notes lands: one grid cell below `anchor` (the
- * card of the chunk above it), or at the origin when there is none, then
- * pushed down past any card it would cover. "The origin" is one cell in from
- * the world origin, so a first card isn't flush against the canvas edge.
- * Snapped, so it sits on the grid like everything else.
- */
-export const placeBelow = (
-  anchor: Rect | null,
-  size: Size,
-  others: readonly Rect[]
-): Rect => {
-  const rect = {
-    x: anchor ? snap(anchor.x) : GRID,
-    y: anchor ? snapUp(anchor.y + anchor.h + GRID) : GRID,
-    w: size.w,
-    h: size.h,
-  };
-  // Each pass clears one blocker; bounded so a pathological layout can't spin.
-  for (let pass = 0; pass <= others.length; pass += 1) {
-    const blocker = others.find((other) => overlaps(rect, other));
-    if (!blocker) break;
-    rect.y = snapUp(blocker.y + blocker.h + GRID);
-  }
-  return rect;
-};
 
 /** Side of a ring slot: a new text card, 6 × 6 grid cells. */
 export const SLOT = 192;
@@ -346,4 +286,20 @@ export const growCard = (
       .filter(({ rect }) => inColumn(rect) && beyond(rect))
       .map(({ id, rect }) => ({ id, y: rect.y + (up ? -delta : delta) })),
   };
+};
+
+/**
+ * Where a pasted image lands: the first free ring slot, one slot wide at
+ * its own aspect. Taller than square, it shoves its column out of the way
+ * just like a text card growing (see growCard).
+ */
+export const placeImage = (
+  natural: Size,
+  others: readonly { id: string; rect: Rect }[]
+): { rect: Rect; moves: { id: string; y: number }[] } => {
+  const slot = placeInRings(others.map(({ rect }) => rect));
+  const h = Math.max(1, Math.round((SLOT * natural.h) / natural.w));
+  return h > slot.h
+    ? growCard(slot, h, others)
+    : { rect: { ...slot, h }, moves: [] };
 };

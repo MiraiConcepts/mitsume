@@ -5,16 +5,13 @@ import {
   FOCUS_MARGIN,
   GRID,
   HOME_ZOOM,
-  PASTE_MAX_EDGE,
   ZOOM_MAX,
   ZOOM_MIN,
   chooseFocusTarget,
   clampZoom,
   fitCamera,
   growCard,
-  imageSizeFor,
-  pasteRectFor,
-  placeBelow,
+  placeImage,
   placeInRings,
   projectDecay,
   resizeRect,
@@ -142,45 +139,6 @@ describe('resizeRectFree', () => {
   });
 });
 
-describe('pasteRectFor', () => {
-  const viewport = { w: 800, h: 600 };
-  const origin = { x: 0, y: 0, zoom: 1 };
-
-  it('caps the long edge and preserves aspect ratio', () => {
-    const rect = pasteRectFor({ w: 3000, h: 1500 }, viewport, origin);
-    expect(rect.w).toBe(PASTE_MAX_EDGE);
-    expect(rect.h).toBe(Math.round(rect.w * (1500 / 3000)));
-  });
-
-  it('keeps small images at (snapped) natural size', () => {
-    const rect = pasteRectFor({ w: 100, h: 50 }, viewport, origin);
-    expect(rect.w).toBe(96); // 100 snapped
-    expect(rect.h).toBe(48);
-  });
-
-  it('snaps position and centers in the viewport', () => {
-    const rect = pasteRectFor({ w: 320, h: 320 }, viewport, origin);
-    expect(rect.x % GRID).toBe(0);
-    expect(rect.y % GRID).toBe(0);
-    // viewport center (400, 300) minus half of 320 → (240, 140) → snapped (256, 128)
-    expect(rect.x).toBe(256);
-    expect(rect.y).toBe(128);
-  });
-
-  it('never produces a zero-height rect for extreme aspect ratios', () => {
-    const rect = pasteRectFor({ w: 1000, h: 4 }, viewport, origin);
-    expect(rect.h).toBeGreaterThanOrEqual(1);
-  });
-
-  it('respects the camera when centering', () => {
-    const camera = { x: -1000, y: 0, zoom: 2 };
-    const rect = pasteRectFor({ w: 64, h: 64 }, viewport, camera);
-    // world center = ((400 − (−1000))/2, (300 − 0)/2) = (700, 150)
-    expect(rect.x).toBe(snap(700 - 32));
-    expect(rect.y).toBe(snap(150 - 32));
-  });
-});
-
 describe('projectDecay', () => {
   it('matches the decay curve integral (~0.4995·v for d=0.998)', () => {
     expect(DECAY_DECELERATION).toBe(0.998); // reanimated withDecay default
@@ -289,37 +247,6 @@ describe('chooseFocusTarget', () => {
     const target = chooseFocusTarget(natural, viewport, items);
     // left edge lands exactly on the margin: −60 + dx = FOCUS_MARGIN
     expect(target).toEqual({ x: FOCUS_MARGIN + 60, y: 0, zoom: 1 });
-  });
-});
-
-describe('imageSizeFor', () => {
-  it('caps the long edge and keeps the aspect ratio', () => {
-    const size = imageSizeFor({ w: 2000, h: 1000 });
-    expect(size.w).toBe(PASTE_MAX_EDGE);
-    expect(size.h).toBe(PASTE_MAX_EDGE / 2);
-  });
-});
-
-describe('placeBelow', () => {
-  const size = { w: 256, h: 128 };
-
-  it('starts one cell in from the origin with nothing above', () => {
-    expect(placeBelow(null, size, [])).toEqual({ x: GRID, y: GRID, ...size });
-  });
-
-  it('lands one cell below its anchor, on the grid', () => {
-    const anchor = { x: 64, y: 0, w: 300, h: 100 };
-    const rect = placeBelow(anchor, size, [anchor]);
-    expect(rect.x).toBe(64);
-    expect(rect.y).toBe(Math.ceil((100 + GRID) / GRID) * GRID);
-  });
-
-  it('is pushed down past cards in the way', () => {
-    const anchor = { x: 0, y: 0, w: 256, h: 128 };
-    const blocker = { x: 100, y: 160, w: 200, h: 200 };
-    const rect = placeBelow(anchor, size, [anchor, blocker]);
-    expect(rect.y).toBeGreaterThanOrEqual(blocker.y + blocker.h);
-    expect(rect.y % GRID).toBe(0);
   });
 });
 
@@ -446,5 +373,31 @@ describe('growCard', () => {
     const under = { id: 'under', rect: below(tall, 1) };
     const { moves } = growCard(tall, right.h, [under]);
     expect(moves).toEqual([{ id: 'under', y: under.rect.y - 64 }]);
+  });
+});
+
+describe('placeImage', () => {
+  const [first, second] = ringSlots(1);
+
+  it('takes the next free slot, one slot wide at its own aspect', () => {
+    const { rect, moves } = placeImage({ w: 400, h: 200 }, [
+      { id: 'a', rect: first },
+    ]);
+    expect(rect).toEqual({ ...second, h: second.w / 2 });
+    expect(moves).toEqual([]);
+  });
+
+  it('shoves its column when taller than square', () => {
+    const [, , right] = ringSlots(1);
+    const under = { ...right, y: right.y + right.h + GRID };
+    const taken = ringSlots(1)
+      .slice(0, 2)
+      .map((rect, i) => ({ id: `t${i}`, rect }));
+    const { rect, moves } = placeImage({ w: 100, h: 200 }, [
+      ...taken,
+      { id: 'under', rect: under },
+    ]);
+    expect(rect).toEqual({ ...right, h: right.w * 2 });
+    expect(moves).toContainEqual({ id: 'under', y: under.y + right.w });
   });
 });

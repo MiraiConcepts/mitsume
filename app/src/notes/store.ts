@@ -2,13 +2,7 @@ import * as Y from 'yjs';
 
 import { createNoteId } from '@/utils/note-id';
 
-import {
-  CENTER_SLOT,
-  growCard,
-  imageSizeFor,
-  placeBelow,
-  placeInRings,
-} from './canvas-math';
+import { growCard, placeImage, placeInRings } from './canvas-math';
 import { diffEdit } from './text-edit';
 
 import type { Rect } from './canvas-math';
@@ -196,21 +190,6 @@ export function createNotesStore(doc: Y.Doc) {
     h: yItem.get('h') as number,
   });
 
-  /** Where an image added from the notes after `afterId` lands on the canvas. */
-  const placeAfter = (
-    leafId: string,
-    afterId: string | null,
-    size: { w: number; h: number }
-  ): Rect => {
-    const items = itemsMapFor(leafId);
-    const anchor = afterId ? items.get(afterId) : undefined;
-    // The centre slot counts as taken: it's the logo's, never a card's.
-    return placeBelow(anchor ? rectOf(anchor) : null, size, [
-      CENTER_SLOT,
-      ...[...items.values()].map(rectOf),
-    ]);
-  };
-
   /** Where a new text card lands: the first free slot around the centre. */
   const placeText = (leafId: string): Rect =>
     placeInRings([...itemsMapFor(leafId).values()].map(rectOf));
@@ -395,19 +374,31 @@ export function createNotesStore(doc: Y.Doc) {
       }
     });
 
-  /** An image pasted into the notes: its card lands below the chunk above. */
+  /**
+   * A pasted image: its card takes the next free ring slot (see placeImage),
+   * shoving its column if it's tall; its chunk goes after `afterId` in the
+   * notes (null = at the top; omitted = at the end, as for a canvas paste).
+   * One undo step, moves included. Returns its id.
+   */
   const addImageChunk = (
     leafId: string,
-    afterId: string | null,
+    afterId: string | null | undefined,
     image: IngestedImage
   ): string => {
     const id = createNoteId();
-    const rect = placeAfter(
-      leafId,
-      afterId,
-      imageSizeFor({ w: image.displayW, h: image.displayH })
+    const items = itemsMapFor(leafId);
+    const others = [...items.entries()].map(([other, y]) => ({
+      id: other,
+      rect: rectOf(y),
+    }));
+    const { rect, moves } = placeImage(
+      { w: image.displayW, h: image.displayH },
+      others
     );
-    addItem(leafId, { ...image, id, ...rect, z: nextZ(leafId) }, afterId);
+    transactUI(() => {
+      for (const move of moves) items.get(move.id)?.set('y', move.y);
+      addItem(leafId, { ...image, id, ...rect, z: nextZ(leafId) }, afterId);
+    });
     return id;
   };
 

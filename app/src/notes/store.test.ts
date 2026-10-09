@@ -205,10 +205,32 @@ describe('createNotesStore', () => {
       const b = store.insertTextChunk(L, a, 'b');
       const image = store.addImageChunk(L, a, ingested());
       expect(store.chunkOrder(L)).toEqual([a, image, b]);
-      const cardA = store.getItem(L, a)!;
-      expect(store.getItem(L, image)!.y).toBeGreaterThanOrEqual(
-        cardA.y + cardA.h
-      );
+      const third = ringSlots(1)[2];
+      expect(store.getItem(L, image)).toMatchObject({
+        x: third.x,
+        y: third.y,
+        w: third.w,
+      });
+    });
+
+    it('undoes a tall image paste and the column it shoved in one step', () => {
+      const store = setup();
+      const undo = store.createUndoManager(L);
+      for (const text of ['a', 'b']) store.insertTextChunk(L, null, text);
+      const [, , right] = ringSlots(1);
+      const under = store.insertTextChunk(L, null, 'under');
+      store.updateItem(L, under, { y: right.y + right.h + 32, x: right.x });
+      undo.stopCapturing();
+      const image = store.addImageChunk(L, undefined, {
+        ...ingested(),
+        displayW: 100,
+        displayH: 200,
+      });
+      expect(store.getItem(L, image)).toMatchObject({ ...right, h: 384 });
+      expect(store.getItem(L, under)!.y).toBe(right.y + right.h + 32 + 192);
+      undo.undo();
+      expect(store.getItem(L, image)).toBeUndefined();
+      expect(store.getItem(L, under)!.y).toBe(right.y + right.h + 32);
     });
 
     it('adds a canvas paste at the end of the notes', () => {
