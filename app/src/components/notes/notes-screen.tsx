@@ -201,7 +201,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
       )}
       {showCanvas && (
         <View style={styles.canvas}>
-          <CanvasView key={activeId} canvasId={activeId} store={store} />
+          <CanvasView
+            key={activeId}
+            canvasId={activeId}
+            store={store}
+            autoFit={!narrow}
+          />
         </View>
       )}
       <IconPicker

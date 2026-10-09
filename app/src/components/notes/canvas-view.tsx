@@ -109,9 +109,16 @@ function commitRect(item: CanvasItemData, g: Interaction): Rect {
 export function CanvasView({
   canvasId,
   store,
+  autoFit = true,
 }: {
   canvasId: string;
   store: NotesStore;
+  /**
+   * Keep every card in view until the camera is moved. Off on a phone,
+   * where fitting shrinks cards past reading: it opens at 100% on the
+   * centre instead, and Fit zooms out once.
+   */
+  autoFit?: boolean;
 }) {
   const theme = useTheme();
   const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId);
@@ -360,10 +367,22 @@ export function CanvasView({
   // viewport resize) reframes the canvas — at once on open, eased after.
   const fitted = useRef(false);
   useEffect(() => {
-    if (pinned || viewport.w <= 0 || viewport.h <= 0) return;
+    if (viewport.w <= 0 || viewport.h <= 0) return;
+    if (!autoFit) {
+      if (!fitted.current)
+        api.fitTo(
+          { x: viewport.w / 2, y: viewport.h / 2, zoom: HOME_ZOOM },
+          false
+        );
+      fitted.current = true;
+      return;
+    }
+    if (pinned) return;
     api.fitTo(fitCamera(viewport, Object.values(items)), fitted.current);
     fitted.current = true;
-  }, [pinned, viewport, items, api]);
+  }, [autoFit, pinned, viewport, items, api]);
+  const fitOnce = () =>
+    api.fitTo(fitCamera(viewport, Object.values(items)), true);
 
   const fitHeight = useCallback(
     (id: string, h: number) => store.setCardHeight(canvasId, id, h),
@@ -462,7 +481,7 @@ export function CanvasView({
           percent={zoomPercent}
           onStep={zoomStep}
           onReset={zoomReset}
-          onFit={pinned ? handlers.unpin : undefined}
+          onFit={!autoFit ? fitOnce : pinned ? handlers.unpin : undefined}
         />
       </View>
     </ThemedView>

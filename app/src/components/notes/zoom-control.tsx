@@ -20,7 +20,7 @@ export function ZoomControl({
   /** direction: +1 zoom in, −1 zoom out (parent zooms at viewport center). */
   onStep: (direction: 1 | -1) => void;
   onReset: () => void;
-  /** Present only while pinned. */
+  /** Present while pinned (or always, where the canvas doesn't auto-fit). */
   onFit?: () => void;
 }) {
   // Clear of Android's navigation bar (the app draws edge to edge).
