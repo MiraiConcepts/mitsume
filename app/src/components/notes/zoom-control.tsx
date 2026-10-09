@@ -71,6 +71,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: Spacing.one,
     paddingHorizontal: Spacing.one,
+    // Over everything on the canvas, selection chrome included (1_000_000):
+    // cards pass under it, never across it.
+    zIndex: 1_000_001,
   },
   button: {
     paddingHorizontal: Spacing.two,
