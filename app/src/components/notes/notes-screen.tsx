@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -176,9 +182,14 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
         onMove={moveLeaf}
       />
       {showNotes && (
-        <View style={styles.notepad}>
+        // Edge to edge, Android no longer resizes the window for the
+        // keyboard: lift the notes above it so the line you type stays seen.
+        <KeyboardAvoidingView
+          style={styles.notepad}
+          behavior={Platform.OS === 'android' ? 'padding' : undefined}
+        >
           <Notepad key={activeId} leafId={activeId} store={store} />
-        </View>
+        </KeyboardAvoidingView>
       )}
       {showNotes && showCanvas && (
         <View

@@ -27,15 +27,13 @@ export type DotGridProps = {
  */
 export function DotGrid({ tx, ty, zoom }: DotGridProps) {
   const theme = useTheme();
-  const [cam, setCam] = useState(() => ({
-    x: tx.value,
-    y: ty.value,
-    zoom: zoom.value,
-  }));
+  // Seeded by the reaction's first run: reading .value during render is
+  // off-limits (reanimated warns on every mount).
+  const [cam, setCam] = useState({ x: 0, y: 0, zoom: 1 });
   useAnimatedReaction(
     () => [tx.value, ty.value, zoom.value] as const,
-    (v, prev) => {
-      if (prev !== null) runOnJS(setCam)({ x: v[0], y: v[1], zoom: v[2] });
+    (v) => {
+      runOnJS(setCam)({ x: v[0], y: v[1], zoom: v[2] });
     }
   );
 

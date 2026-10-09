@@ -242,14 +242,18 @@ export const placeInRings = (others: readonly Rect[]): Rect => {
   }
 };
 
-/** The least the auto-fit frames: two rings around the centre slot. */
-const FIT_MIN_HALF = 2 * SLOT_PITCH + SLOT / 2;
+/**
+ * The least the auto-fit frames: the first ring around the centre slot. A
+ * desktop window shows two rings anyway (HOME_ZOOM caps the zoom); a phone
+ * would shrink cards to unreadable framing empty ones.
+ */
+const FIT_MIN_HALF = SLOT_PITCH + SLOT / 2;
 /** Screen px kept clear around the fitted frame. */
 export const FIT_MARGIN = 48;
 
 /**
  * The auto-fit camera: centre slot in the middle of the viewport, zoomed to
- * show every card and never less than two rings, at most HOME_ZOOM. Each axis
+ * show every card and never less than one ring, at most HOME_ZOOM. Each axis
  * reaches as far out as the farthest card on that side or the other, so the
  * logo stays centred while a wide viewport still uses its width.
  */

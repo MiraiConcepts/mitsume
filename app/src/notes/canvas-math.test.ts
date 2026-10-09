@@ -311,7 +311,7 @@ describe('placeInRings', () => {
 
 describe('fitCamera', () => {
   const viewport = { w: 1000, h: 800 };
-  const twoRings = ringSlots(2);
+  const firstRing = ringSlots(1);
   const fits = (camera: ReturnType<typeof fitCamera>, rect: Rect) => {
     const left = rect.x * camera.zoom + camera.x;
     const top = rect.y * camera.zoom + camera.y;
@@ -327,9 +327,14 @@ describe('fitCamera', () => {
     expect(fitCamera(viewport, [])).toMatchObject({ x: 500, y: 400 });
   });
 
-  it('always frames at least two rings, even with no cards', () => {
+  it('always frames at least the first ring, even with no cards', () => {
+    const camera = fitCamera({ w: 360, h: 700 }, []);
+    for (const slot of firstRing) expect(fits(camera, slot)).toBe(true);
+  });
+
+  it('frames two rings at 100% in a desktop-sized canvas', () => {
     const camera = fitCamera(viewport, []);
-    for (const slot of twoRings) expect(fits(camera, slot)).toBe(true);
+    expect(camera.zoom).toBe(HOME_ZOOM);
   });
 
   it('zooms out to reach a card far from the centre', () => {

@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -22,8 +23,19 @@ export function ZoomControl({
   /** Present only while pinned. */
   onFit?: () => void;
 }) {
+  // Clear of Android's navigation bar (the app draws edge to edge).
+  const insets = useSafeAreaInsets();
   return (
-    <ThemedView type="backgroundElement" style={styles.container}>
+    <ThemedView
+      type="backgroundElement"
+      style={[
+        styles.container,
+        {
+          bottom: Spacing.three + insets.bottom,
+          right: Spacing.three + insets.right,
+        },
+      ]}
+    >
       <ZoomButton label="−" onPress={() => onStep(-1)} />
       <Pressable
         onPress={onReset}
@@ -65,8 +77,6 @@ function ZoomButton({
 const styles = StyleSheet.create({
   container: {
     position: 'absolute',
-    bottom: Spacing.three,
-    right: Spacing.three,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: Spacing.one,

@@ -7,6 +7,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { GRID } from '@/notes/canvas-math';
 import { isTextItem } from '@/notes/types';
@@ -131,6 +132,7 @@ const FONT_SIZE = 18;
 const LINE_HEIGHT = 1.4;
 const CARD_PADDING = Spacing.two + Spacing.one;
 const CARD_BORDER = StyleSheet.hairlineWidth;
+const DARK_CARD_BORDER = 'rgba(255,255,255,0.08)';
 
 /**
  * The height a text card needs for text `textHeight` tall: never less than
@@ -159,10 +161,16 @@ function TextCard({
   onFit?: (height: number) => void;
 }) {
   const theme = useTheme();
+  // In dark mode the element surface is black, a hole in the canvas; cards
+  // sit a step above it instead, as they do in light mode.
+  const dark = useColorScheme() === 'dark';
   return (
     <ThemedView
-      type="backgroundElement"
-      style={[styles.textCard, { borderColor: theme.backgroundSelected }]}
+      type={dark ? 'backgroundSelected' : 'backgroundElement'}
+      style={[
+        styles.textCard,
+        { borderColor: dark ? DARK_CARD_BORDER : theme.backgroundSelected },
+      ]}
     >
       <ThemedText
         style={styles.text}
