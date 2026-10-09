@@ -13,9 +13,14 @@ export const ZOOM_MAX = 4;
  */
 export const HOME_ZOOM = 0.65;
 
-/** A zoom as the readout shows it (HOME_ZOOM reads 100%). */
-export const zoomPercent = (zoom: number): number =>
-  Math.round((zoom / HOME_ZOOM) * 100);
+/**
+ * A zoom as the readout shows it (HOME_ZOOM reads 100%). A worklet, like
+ * clampZoom and projectDecay: the camera calls them on the UI thread natively.
+ */
+export const zoomPercent = (zoom: number): number => {
+  'worklet';
+  return Math.round((zoom / HOME_ZOOM) * 100);
+};
 
 export type Camera = { x: number; y: number; zoom: number };
 export type Point = { x: number; y: number };
@@ -27,8 +32,10 @@ export const snap = (v: number): number => Math.round(v / GRID) * GRID;
 /** Snap a length to the grid, never below one cell. */
 export const snapSize = (v: number): number => Math.max(GRID, snap(v));
 
-export const clampZoom = (zoom: number): number =>
-  Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+export const clampZoom = (zoom: number): number => {
+  'worklet';
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
+};
 
 export const screenToWorld = (camera: Camera, p: Point): Point => ({
   x: (p.x - camera.x) / camera.zoom,
@@ -117,8 +124,10 @@ export const FOCUS_MAX_PULL = 0.5;
  * Rest displacement of a decay released at `velocity` (px/s) — the integral
  * of withDecay's velocity curve v(t) = v0 · d^t (t in ms).
  */
-export const projectDecay = (velocity: number): number =>
-  velocity / (1000 * Math.log(1 / DECAY_DECELERATION));
+export const projectDecay = (velocity: number): number => {
+  'worklet';
+  return velocity / (1000 * Math.log(1 / DECAY_DECELERATION));
+};
 
 /** Minimal translation putting [pos, pos+size] inside the margin box. */
 const nudge = (pos: number, size: number, span: number): number => {

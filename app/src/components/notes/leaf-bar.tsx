@@ -38,12 +38,14 @@ const clamp = (n: number, lo: number, hi: number) =>
  * Right-click a leaf (long-press on Android) to delete it; drag one up or down
  * with the mouse to reorder (web only — long-press is delete on Android).
  * On a narrow screen (`viewOf` set) each leaf wears a badge for the half it
- * opens on, and tapping the open leaf flips it.
+ * opens on, and a notes/canvas switch at the foot of the rail (or tapping the
+ * open leaf again) flips the open one.
  */
 export function LeafBar({
   leaves,
   activeId,
   viewOf,
+  onView,
   onSelect,
   onAdd,
   onDelete,
@@ -52,6 +54,7 @@ export function LeafBar({
   leaves: LeafMeta[];
   activeId: string;
   viewOf?: (id: string) => LeafView;
+  onView?: (view: LeafView) => void;
   onSelect: (id: string) => void;
   onAdd: () => void;
   onDelete: (id: string) => void;
@@ -139,6 +142,37 @@ export function LeafBar({
           </View>
         </Pressable>
       </ScrollView>
+      {viewOf && onView && (
+        <View
+          style={[
+            styles.switch,
+            { paddingBottom: Spacing.three + insets.bottom },
+          ]}
+        >
+          {(['notes', 'canvas'] as const).map((view) => {
+            const on = viewOf(activeId) === view;
+            return (
+              <Pressable
+                key={view}
+                accessibilityRole="button"
+                accessibilityLabel={view === 'notes' ? 'Notes' : 'Canvas'}
+                accessibilityState={{ selected: on }}
+                onPress={() => onView(view)}
+                style={[
+                  styles.switchButton,
+                  { backgroundColor: on ? AccentColor : 'transparent' },
+                ]}
+              >
+                <ViewGlyph
+                  view={view}
+                  color={on ? OnAccentColor : theme.textSecondary}
+                  scale={2}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
     </ThemedView>
   );
 }
@@ -261,25 +295,53 @@ function ViewBadge({
         { backgroundColor: background, borderColor: color },
       ]}
     >
-      {view === 'notes' ? (
-        <View style={styles.badgeLines}>
-          {[0, 1, 2].map((i) => (
-            <View
-              key={i}
-              style={[styles.badgeLine, { backgroundColor: color }]}
-            />
-          ))}
-        </View>
-      ) : (
-        <View style={styles.badgeGrid}>
-          {[0, 1, 2, 3].map((i) => (
-            <View
-              key={i}
-              style={[styles.badgeCell, { backgroundColor: color }]}
-            />
-          ))}
-        </View>
-      )}
+      <ViewGlyph view={view} color={color} scale={1} />
+    </View>
+  );
+}
+
+/** Three lines for notes, a 2×2 grid for the canvas; 8pt wide at scale 1. */
+function ViewGlyph({
+  view,
+  color,
+  scale,
+}: {
+  view: LeafView;
+  color: string;
+  scale: number;
+}) {
+  return view === 'notes' ? (
+    <View style={{ gap: 1.5 * scale }}>
+      {[0, 1, 2].map((i) => (
+        <View
+          key={i}
+          style={{
+            width: 8 * scale,
+            height: 1.5 * scale,
+            backgroundColor: color,
+          }}
+        />
+      ))}
+    </View>
+  ) : (
+    <View
+      style={{
+        width: 8 * scale,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 2 * scale,
+      }}
+    >
+      {[0, 1, 2, 3].map((i) => (
+        <View
+          key={i}
+          style={{
+            width: 3 * scale,
+            height: 3 * scale,
+            backgroundColor: color,
+          }}
+        />
+      ))}
     </View>
   );
 }
@@ -298,23 +360,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeLines: {
-    gap: 1.5,
-  },
-  badgeLine: {
-    width: 8,
-    height: 1.5,
-  },
-  badgeGrid: {
-    width: 8,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 2,
-  },
-  badgeCell: {
-    width: 3,
-    height: 3,
-  },
   bar: {
     width: 56,
   },
@@ -329,6 +374,18 @@ const styles = StyleSheet.create({
     // to the app's 4px radius convention).
     borderRadius: BUTTON_SIZE / 2,
     borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switch: {
+    alignItems: 'center',
+    gap: Spacing.one,
+    paddingTop: Spacing.two,
+  },
+  switchButton: {
+    width: BUTTON_SIZE,
+    height: BUTTON_SIZE,
+    borderRadius: Spacing.one,
     alignItems: 'center',
     justifyContent: 'center',
   },

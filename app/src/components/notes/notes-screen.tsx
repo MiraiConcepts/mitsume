@@ -117,14 +117,20 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     setChosenId(id);
     saveActiveLeaf(id);
   }, []);
+  const showView = useCallback(
+    (view: LeafView) => {
+      if (!activeId) return;
+      saveLeafView(activeId, view);
+      setViews((prev) => ({ ...prev, [activeId]: view }));
+    },
+    [activeId]
+  );
   const tapLeaf = useCallback(
     (id: string) => {
       if (!narrow || id !== activeId) return selectLeaf(id);
-      const next = viewOf(id) === 'notes' ? 'canvas' : 'notes';
-      saveLeafView(id, next);
-      setViews((prev) => ({ ...prev, [id]: next }));
+      showView(viewOf(id) === 'notes' ? 'canvas' : 'notes');
     },
-    [narrow, activeId, selectLeaf, viewOf]
+    [narrow, activeId, selectLeaf, showView, viewOf]
   );
   const addLeaf = (icon: LeafIconName) => {
     setPickerOpen(false);
@@ -163,6 +169,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
         leaves={leaves}
         activeId={activeId}
         viewOf={narrow ? viewOf : undefined}
+        onView={showView}
         onSelect={tapLeaf}
         onAdd={() => setPickerOpen(true)}
         onDelete={askDelete}
