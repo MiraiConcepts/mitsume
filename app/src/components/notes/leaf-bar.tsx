@@ -15,6 +15,7 @@ import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 import type { LeafMeta } from '@/notes/types';
+import type { LeafView } from '@/notes/viewport-memory';
 import type { ViewStyle } from 'react-native';
 
 const BUTTON_SIZE = 40;
@@ -36,10 +37,13 @@ const clamp = (n: number, lo: number, hi: number) =>
  * with the accent color), plus + at the end to add a leaf via the icon picker.
  * Right-click a leaf (long-press on Android) to delete it; drag one up or down
  * with the mouse to reorder (web only — long-press is delete on Android).
+ * On a narrow screen (`viewOf` set) each leaf wears a badge for the half it
+ * opens on, and tapping the open leaf flips it.
  */
 export function LeafBar({
   leaves,
   activeId,
+  viewOf,
   onSelect,
   onAdd,
   onDelete,
@@ -47,6 +51,7 @@ export function LeafBar({
 }: {
   leaves: LeafMeta[];
   activeId: string;
+  viewOf?: (id: string) => LeafView;
   onSelect: (id: string) => void;
   onAdd: () => void;
   onDelete: (id: string) => void;
@@ -113,6 +118,7 @@ export function LeafBar({
             key={leaf.id}
             leaf={leaf}
             active={leaf.id === activeId}
+            view={viewOf?.(leaf.id)}
             dragging={leaf.id === drag?.id}
             offset={offsetAt(index)}
             onSelect={onSelect}
@@ -140,6 +146,7 @@ export function LeafBar({
 function LeafButton({
   leaf,
   active,
+  view,
   dragging,
   offset,
   onSelect,
@@ -150,6 +157,7 @@ function LeafButton({
 }: {
   leaf: LeafMeta;
   active: boolean;
+  view?: LeafView;
   dragging: boolean;
   offset: number;
   onSelect: (id: string) => void;
@@ -224,12 +232,89 @@ function LeafButton({
           size={ICON_SIZE}
           color={active ? OnAccentColor : theme.textSecondary}
         />
+        {view && (
+          <ViewBadge
+            view={view}
+            color={active ? AccentColor : theme.textSecondary}
+            background={theme.backgroundElement}
+          />
+        )}
       </View>
     </GestureDetector>
   );
 }
 
+/** Bottom-right badge: three lines for notes, a 2×2 grid for the canvas. */
+function ViewBadge({
+  view,
+  color,
+  background,
+}: {
+  view: LeafView;
+  color: string;
+  background: string;
+}) {
+  return (
+    <View
+      style={[
+        styles.badge,
+        { backgroundColor: background, borderColor: color },
+      ]}
+    >
+      {view === 'notes' ? (
+        <View style={styles.badgeLines}>
+          {[0, 1, 2].map((i) => (
+            <View
+              key={i}
+              style={[styles.badgeLine, { backgroundColor: color }]}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={styles.badgeGrid}>
+          {[0, 1, 2, 3].map((i) => (
+            <View
+              key={i}
+              style={[styles.badgeCell, { backgroundColor: color }]}
+            />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const BADGE_SIZE = 16;
+
 const styles = StyleSheet.create({
+  badge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: BADGE_SIZE,
+    height: BADGE_SIZE,
+    borderRadius: Spacing.one,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeLines: {
+    gap: 1.5,
+  },
+  badgeLine: {
+    width: 8,
+    height: 1.5,
+  },
+  badgeGrid: {
+    width: 8,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 2,
+  },
+  badgeCell: {
+    width: 3,
+    height: 3,
+  },
   bar: {
     width: 56,
   },

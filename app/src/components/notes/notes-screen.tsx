@@ -13,7 +13,9 @@ import { useYSnapshot } from '@/notes/use-y-snapshot';
 import {
   forgetCamera,
   loadActiveLeaf,
+  loadLeafView,
   saveActiveLeaf,
+  saveLeafView,
 } from '@/notes/viewport-memory';
 
 import { CanvasView } from './canvas-view';
@@ -24,8 +26,12 @@ import { Notepad } from './notepad';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
+import type { LeafView } from '@/notes/viewport-memory';
 
-/** Below this width the canvas is hidden: rail + notepad only. */
+/**
+ * Below this width a leaf shows one half at a time — its notes or its canvas.
+ * Tap the open leaf in the rail to flip; each leaf remembers its own.
+ */
 const SPLIT_MIN_WIDTH = 768;
 
 /**
@@ -76,6 +82,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const { store } = handle;
   const theme = useTheme();
   const { width } = useWindowDimensions();
+  const narrow = width < SPLIT_MIN_WIDTH;
   // Snapshot subscribes this component to leaf changes (from this device or
   // a remote peer); the store keeps the single sorting rule.
   const snapshot = useYSnapshot<unknown>(store.leaves);
@@ -99,10 +106,26 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
+  // Loaded lazily per leaf; the state only exists to re-render on a flip.
+  const [views, setViews] = useState<Record<string, LeafView>>({});
+  const viewOf = useCallback(
+    (id: string) => views[id] ?? loadLeafView(id),
+    [views]
+  );
+
   const selectLeaf = useCallback((id: string) => {
     setChosenId(id);
     saveActiveLeaf(id);
   }, []);
+  const tapLeaf = useCallback(
+    (id: string) => {
+      if (!narrow || id !== activeId) return selectLeaf(id);
+      const next = viewOf(id) === 'notes' ? 'canvas' : 'notes';
+      saveLeafView(id, next);
+      setViews((prev) => ({ ...prev, [id]: next }));
+    },
+    [narrow, activeId, selectLeaf, viewOf]
+  );
   const addLeaf = (icon: LeafIconName) => {
     setPickerOpen(false);
     selectLeaf(store.createLeaf(icon));
@@ -131,31 +154,37 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   );
 
   if (!activeId) return null;
+  const view = viewOf(activeId);
+  const showNotes = !narrow || view === 'notes';
+  const showCanvas = !narrow || view === 'canvas';
   return (
     <ThemedView style={styles.root}>
       <LeafBar
         leaves={leaves}
         activeId={activeId}
-        onSelect={selectLeaf}
+        viewOf={narrow ? viewOf : undefined}
+        onSelect={tapLeaf}
         onAdd={() => setPickerOpen(true)}
         onDelete={askDelete}
         onMove={moveLeaf}
       />
-      <View style={styles.notepad}>
-        <Notepad key={activeId} leafId={activeId} store={store} />
-      </View>
-      {width >= SPLIT_MIN_WIDTH && (
-        <>
-          <View
-            style={[
-              styles.divider,
-              { backgroundColor: theme.backgroundSelected },
-            ]}
-          />
-          <View style={styles.canvas}>
-            <CanvasView key={activeId} canvasId={activeId} store={store} />
-          </View>
-        </>
+      {showNotes && (
+        <View style={styles.notepad}>
+          <Notepad key={activeId} leafId={activeId} store={store} />
+        </View>
+      )}
+      {showNotes && showCanvas && (
+        <View
+          style={[
+            styles.divider,
+            { backgroundColor: theme.backgroundSelected },
+          ]}
+        />
+      )}
+      {showCanvas && (
+        <View style={styles.canvas}>
+          <CanvasView key={activeId} canvasId={activeId} store={store} />
+        </View>
       )}
       <IconPicker
         visible={pickerOpen}

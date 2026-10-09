@@ -9,6 +9,7 @@ import type { Camera } from './canvas-math';
 
 const cameraKey = (canvasId: string) => `mitsume-notes:viewport:${canvasId}`;
 const pinnedKey = (canvasId: string) => `mitsume-notes:pinned:${canvasId}`;
+const viewKey = (leafId: string) => `mitsume-notes:view:${leafId}`;
 // Key predates leaves; kept so the last-open leaf survives the rename.
 const ACTIVE_KEY = 'mitsume-notes:active-canvas';
 const SAVE_DEBOUNCE_MS = 300;
@@ -35,6 +36,12 @@ export function loadCamera(canvasId: string): Camera | null {
 
 /** Leaves deleted this session: a closing canvas must not re-save them. */
 const forgotten = new Set<string>();
+
+/** Which half of a leaf a narrow screen shows: one at a time. */
+export type LeafView = 'notes' | 'canvas';
+
+// Native has no localStorage: views still last the session there.
+const views = new Map<string, LeafView>();
 
 export function saveCameraNow(canvasId: string, camera: Camera): void {
   if (forgotten.has(canvasId)) return;
@@ -65,11 +72,13 @@ export function saveCameraDebounced(canvasId: string, camera: Camera): void {
  */
 export function forgetCamera(canvasId: string): void {
   forgotten.add(canvasId);
+  views.delete(canvasId);
   clearTimeout(timers.get(canvasId));
   timers.delete(canvasId);
   try {
     storage()?.removeItem(cameraKey(canvasId));
     storage()?.removeItem(pinnedKey(canvasId));
+    storage()?.removeItem(viewKey(canvasId));
   } catch {
     // best-effort
   }
@@ -104,6 +113,29 @@ export function loadActiveLeaf(): string | null {
 export function saveActiveLeaf(leafId: string): void {
   try {
     storage()?.setItem(ACTIVE_KEY, leafId);
+  } catch {
+    // best-effort
+  }
+}
+
+export function loadLeafView(leafId: string): LeafView {
+  const known = views.get(leafId);
+  if (known) return known;
+  try {
+    return storage()?.getItem(viewKey(leafId)) === 'canvas'
+      ? 'canvas'
+      : 'notes';
+  } catch {
+    return 'notes';
+  }
+}
+
+export function saveLeafView(leafId: string, view: LeafView): void {
+  if (forgotten.has(leafId)) return;
+  views.set(leafId, view);
+  try {
+    if (view === 'canvas') storage()?.setItem(viewKey(leafId), view);
+    else storage()?.removeItem(viewKey(leafId));
   } catch {
     // best-effort
   }
