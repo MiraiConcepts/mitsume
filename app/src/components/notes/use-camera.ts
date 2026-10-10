@@ -33,6 +33,8 @@ import type { SharedValue } from 'react-native-reanimated';
 const GLIDE_MS = 140;
 /** Auto-fit easing toward a new frame as cards come and go. */
 const FIT_MS = 260;
+/** Gliding onto a double-clicked card. */
+const FLY_MS = 320;
 const GLIDE_EASING = Easing.out(Easing.cubic);
 /** Focused landing: slight underdamp (ζ≈0.9) — carry past, come back. */
 const FOCUS_SPRING = { mass: 1, damping: 24, stiffness: 180 };
@@ -68,6 +70,12 @@ export type CameraApi = {
    * that translation so the centre slot holds still.
    */
   fitTo: (target: Camera, animate: boolean) => void;
+  /**
+   * Glide to any camera, pan and zoom together. Rides the zoom anchoring:
+   * it picks the one screen point that, zoomed about, lands exactly on
+   * the target (a pure pan, when the zoom doesn't change, eases t itself).
+   */
+  flyTo: (target: Camera) => void;
   /** Plain-JS camera for imperative math (paste placement, gesture ÷ zoom). */
   snapshot: () => Camera;
 };
@@ -213,6 +221,23 @@ export function useCamera(canvasId: string): {
         zoom.value = animate
           ? withTiming(target.zoom, { duration: FIT_MS, easing: GLIDE_EASING })
           : target.zoom;
+      },
+      flyTo: (target) => {
+        cancelAnimation(tx);
+        cancelAnimation(ty);
+        cancelAnimation(zoom);
+        glideTarget = null;
+        const timing = { duration: FLY_MS, easing: GLIDE_EASING };
+        const r = target.zoom / zoom.value;
+        if (Math.abs(r - 1) < 1e-3) {
+          tx.value = withTiming(target.x, timing);
+          ty.value = withTiming(target.y, timing);
+          return;
+        }
+        // Zooming about A maps t to A + (t − A)·r; solve for t → target.
+        anchorX.value = (target.x - r * tx.value) / (1 - r);
+        anchorY.value = (target.y - r * ty.value) / (1 - r);
+        zoom.value = withTiming(target.zoom, timing);
       },
       snapshot: () => ({ x: tx.value, y: ty.value, zoom: zoom.value }),
     };

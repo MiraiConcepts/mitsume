@@ -10,6 +10,8 @@ import {
   chooseFocusTarget,
   clampZoom,
   fitCamera,
+  focusCamera,
+  FOCUS_ZOOM_MAX,
   growCard,
   placeImage,
   placeInRings,
@@ -347,6 +349,29 @@ describe('fitCamera', () => {
   it('never zooms in past the 100% of the readout', () => {
     expect(fitCamera({ w: 5000, h: 5000 }, []).zoom).toBe(HOME_ZOOM);
     expect(zoomPercent(HOME_ZOOM)).toBe(100);
+  });
+});
+
+describe('focusCamera', () => {
+  const viewport = { w: 1000, h: 800 };
+  const card = { x: 448, y: -96, w: 192, h: 192 };
+
+  it('puts the card in the middle of the viewport', () => {
+    const camera = focusCamera(viewport, card);
+    const midX = (card.x + card.w / 2) * camera.zoom + camera.x;
+    const midY = (card.y + card.h / 2) * camera.zoom + camera.y;
+    expect(midX).toBeCloseTo(500);
+    expect(midY).toBeCloseTo(400);
+  });
+
+  it('stops at full size for a small card', () => {
+    expect(focusCamera(viewport, card).zoom).toBe(FOCUS_ZOOM_MAX);
+  });
+
+  it('zooms out to fit a tall card with the margin', () => {
+    const tall = { ...card, h: 1600 };
+    const camera = focusCamera(viewport, tall);
+    expect(tall.h * camera.zoom).toBeLessThanOrEqual(800 - 2 * 48 + 0.01);
   });
 });
 

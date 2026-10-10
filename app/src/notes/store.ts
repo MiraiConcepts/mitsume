@@ -23,6 +23,9 @@ export const UI_ORIGIN = Symbol('mitsume-ui');
 export const TYPING_ORIGIN = Symbol('mitsume-typing');
 
 export const DEFAULT_LEAF_ID = 'default';
+
+/** A line that is only `---` splits a chunk there (the Markdown divider). */
+const SPLIT = /(^|\n)---[ \t]*(\n|$)/;
 export const DEFAULT_LEAF_ICON = 'book';
 
 type YLeaf = Y.Map<unknown>;
@@ -240,6 +243,32 @@ export function createNotesStore(doc: Y.Doc) {
     const text = textOf(leafId, id);
     if (!text || text.toString() === next) return;
     doc.transact(() => applyText(text, next), TYPING_ORIGIN);
+  };
+
+  /**
+   * Typing into a text chunk, from the notes or its card: the new text,
+   * split at every line that is only `---` (one paste can hold several).
+   * Returns the chunk the caret ends up in after a split, else null.
+   */
+  const typeChunk = (
+    leafId: string,
+    id: string,
+    next: string
+  ): string | null => {
+    let match = SPLIT.exec(next);
+    if (!match) {
+      setChunkText(leafId, id, next);
+      return null;
+    }
+    let current = id;
+    let rest = next;
+    while (match) {
+      const before = rest.slice(0, match.index);
+      rest = rest.slice(match.index + match[0].length);
+      current = splitChunk(leafId, current, before, rest);
+      match = SPLIT.exec(rest);
+    }
+    return current;
   };
 
   /**
@@ -472,6 +501,7 @@ export function createNotesStore(doc: Y.Doc) {
     chunkOrder,
     insertTextChunk,
     setChunkText,
+    typeChunk,
     setCardHeight,
     splitChunk,
     mergeChunkUp,

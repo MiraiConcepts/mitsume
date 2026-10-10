@@ -30,6 +30,8 @@ import { IconPicker } from './icon-picker';
 import { LeafBar } from './leaf-bar';
 import { Notepad } from './notepad';
 
+import type { Spotlight } from './notepad';
+
 import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
 import type { LeafView } from '@/notes/viewport-memory';
@@ -110,6 +112,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const activeId =
     leaves.find((leaf) => leaf.id === chosenId)?.id ?? leaves[0]?.id;
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The note whose card was last double-clicked; `at` makes a repeat count.
+  const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
+  const spotlightNote = useCallback(
+    (id: string) => setSpotlight({ id, at: Date.now() }),
+    []
+  );
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Loaded lazily per leaf; the state only exists to re-render on a flip.
@@ -188,7 +196,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
           style={styles.notepad}
           behavior={Platform.OS === 'android' ? 'padding' : undefined}
         >
-          <Notepad key={activeId} leafId={activeId} store={store} />
+          <Notepad
+            key={activeId}
+            leafId={activeId}
+            store={store}
+            spotlight={spotlight}
+          />
         </KeyboardAvoidingView>
       )}
       {showNotes && showCanvas && (
@@ -206,6 +219,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
             canvasId={activeId}
             store={store}
             autoFit={!narrow}
+            onSpotlight={spotlightNote}
           />
         </View>
       )}

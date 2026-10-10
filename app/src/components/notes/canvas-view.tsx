@@ -22,11 +22,13 @@ import {
   HOME_ZOOM,
   chooseFocusTarget,
   fitCamera,
+  focusCamera,
   resizeRect,
   resizeRectFree,
   snap,
 } from '@/notes/canvas-math';
 import { deleteItemWithBlobs } from '@/notes/delete-item';
+import { toggleTask } from '@/notes/markdown';
 import { isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { loadPinned, savePinned } from '@/notes/viewport-memory';
@@ -110,9 +112,12 @@ export function CanvasView({
   canvasId,
   store,
   autoFit = true,
+  onSpotlight,
 }: {
   canvasId: string;
   store: NotesStore;
+  /** A card was double-clicked: show its note in the notes too. */
+  onSpotlight?: (id: string) => void;
   /**
    * Keep every card in view until the camera is moved. Off on a phone,
    * where fitting shrinks cards past reading: it opens at 100% on the
@@ -128,6 +133,8 @@ export function CanvasView({
   const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
   const [panning, setPanning] = useState(false);
   const [selectedId, setSelectedIdState] = useState<string | null>(null);
+  // The text card being edited on the canvas (double-click; blur or Esc ends).
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [interaction, setInteractionState] = useState<Interaction | null>(null);
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const viewportRef = useRef<View>(null);
@@ -210,7 +217,10 @@ export function CanvasView({
       /** You moved the camera: stop fitting the cards. */
       pin: () => setPinned(true),
       unpin: () => setPinned(false),
-      select: setSelected,
+      select: (id: string | null) => {
+        setSelected(id);
+        if (id === null) setEditingId(null);
+      },
       begin: (id: string) => {
         cancelSettle();
         setSelected(id);
@@ -384,6 +394,40 @@ export function CanvasView({
   const fitOnce = () =>
     api.fitTo(fitCamera(viewport, Object.values(items)), true);
 
+  // Double-click: glide the card front and centre, show its note in the
+  // notes, and (a text card) start editing it right there.
+  const spotlight = useRef(onSpotlight);
+  spotlight.current = onSpotlight;
+  const focusItem = useCallback(
+    (id: string) => {
+      const item = live.current.items[id];
+      if (!item) return;
+      handlers.pin();
+      api.flyTo(focusCamera(live.current.viewport, item));
+      handlers.select(id);
+      if (isTextItem(item)) setEditingId(id);
+      spotlight.current?.(id);
+    },
+    [api, handlers]
+  );
+  const editItem = useCallback(
+    (id: string, text: string) => {
+      // Typing `---` on the card splits it: the new card takes the rest, and
+      // editing ends here rather than following the caret across cards.
+      if (store.typeChunk(canvasId, id, text)) setEditingId(null);
+    },
+    [store, canvasId]
+  );
+  const endEdit = useCallback(() => setEditingId(null), []);
+  const toggleItem = useCallback(
+    (id: string, line: number) => {
+      const item = live.current.items[id];
+      if (item && isTextItem(item))
+        store.setChunkText(canvasId, id, toggleTask(item.text, line));
+    },
+    [store, canvasId]
+  );
+
   const fitHeight = useCallback(
     (id: string, h: number) => store.setCardHeight(canvasId, id, h),
     [store, canvasId]
@@ -452,6 +496,11 @@ export function CanvasView({
                 ? undefined
                 : fitHeight
             }
+            onDoubleTap={focusItem}
+            editing={item.id === editingId}
+            onEdit={editItem}
+            onEditEnd={endEdit}
+            onToggle={toggleItem}
           />
         ))}
         {ghost && (

@@ -274,6 +274,29 @@ export const fitCamera = (viewport: Size, items: readonly Rect[]): Camera => {
   return { x: viewport.w / 2, y: viewport.h / 2, zoom };
 };
 
+/** The most a focused card is zoomed to: its text at full size. */
+export const FOCUS_ZOOM_MAX = 1;
+
+/**
+ * The camera that brings one card front and centre: its middle in the
+ * middle of the viewport, as large as fits with the margin, but never past
+ * FOCUS_ZOOM_MAX (a small card isn't blown up to fill a big window).
+ */
+export const focusCamera = (viewport: Size, rect: Rect): Camera => {
+  const zoom = clampZoom(
+    Math.min(
+      FOCUS_ZOOM_MAX,
+      (viewport.w - 2 * FIT_MARGIN) / rect.w,
+      (viewport.h - 2 * FIT_MARGIN) / rect.h
+    )
+  );
+  return {
+    x: viewport.w / 2 - (rect.x + rect.w / 2) * zoom,
+    y: viewport.h / 2 - (rect.y + rect.h / 2) * zoom,
+    zoom,
+  };
+};
+
 /**
  * A card changing height to `h`, and the cards it shoves: like a column
  * layout, everything beyond it in its column moves by the change, so

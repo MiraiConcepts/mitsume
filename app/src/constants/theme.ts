@@ -41,10 +41,13 @@ export const Fonts = Platform.select({
   default: {
     sans: 'Satoshi',
     mono: 'Satoshi',
+    bold: 'Satoshi_bold',
   },
   web: {
     sans: 'var(--font-display)',
     mono: 'var(--font-mono)',
+    // Its own face (registered by expo-font): a weight on 'Satoshi' does nothing.
+    bold: 'Satoshi_bold',
   },
 });
 

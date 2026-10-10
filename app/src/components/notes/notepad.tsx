@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -32,14 +32,18 @@ import type {
   TextStyle,
 } from 'react-native';
 
-/** A line that is only `---` splits a chunk there (the Markdown divider). */
-const SPLIT = /(^|\n)---[ \t]*(\n|$)/;
-
 /** Where the caret should go once the field it belongs to has rendered. */
 type Focus = { id: string; caret: number };
 
 /** Within this many px of the end counts as reading the latest note. */
 const AT_END_SLOP = 24;
+/** How long a spotlit note stays highlighted. */
+const SPOTLIGHT_MS = 1600;
+/** Room left above a spotlit note when it scrolls into view. */
+const SPOTLIGHT_OFFSET = 96;
+
+/** A note to bring into view and highlight; a new `at` repeats it. */
+export type Spotlight = { id: string; at: number };
 
 /**
  * A leaf's notes: its chunks in notes order, each one a card on the canvas
@@ -53,9 +57,12 @@ const AT_END_SLOP = 24;
 export function Notepad({
   leafId,
   store,
+  spotlight,
 }: {
   leafId: string;
   store: NotesStore;
+  /** Its card was double-clicked: scroll to the note and highlight it. */
+  spotlight?: Spotlight | null;
 }) {
   const theme = useTheme();
   // Pad the column rather than inset the pane, so the text clears Android's
@@ -89,6 +96,26 @@ export function Notepad({
   const pasteAfter = useRef<string | null | undefined>(undefined);
   // Native has no DOM caret to read, so it is tracked from selection events.
   const carets = useRef(new Map<string, { start: number; end: number }>());
+  // Each chunk's top within the scroll content, for scrolling to it.
+  const tops = useRef(new Map<string, number>());
+  // The spotlight fades once its time is up; a new one lights again.
+  const [faded, setFaded] = useState<number | null>(null);
+  const lit = spotlight && spotlight.at !== faded ? spotlight.id : null;
+
+  useEffect(() => {
+    if (!spotlight) return;
+    const top = tops.current.get(spotlight.id);
+    if (top !== undefined) {
+      // Reading back through the notes now: don't snap to the end.
+      atEnd.current = false;
+      scroller.current?.scrollTo({
+        y: Math.max(0, top - SPOTLIGHT_OFFSET),
+        animated: true,
+      });
+    }
+    const timer = setTimeout(() => setFaded(spotlight.at), SPOTLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [spotlight]);
 
   // After a split or merge, put the caret in the field it now belongs to.
   useEffect(() => {
@@ -101,21 +128,8 @@ export function Notepad({
   });
 
   const onChange = (id: string, next: string) => {
-    // One paste can hold several dividers: split at each in turn.
-    let current = id;
-    let rest = next;
-    let match = SPLIT.exec(rest);
-    if (!match) {
-      store.setChunkText(leafId, id, next);
-      return;
-    }
-    while (match) {
-      const before = rest.slice(0, match.index);
-      rest = rest.slice(match.index + match[0].length);
-      current = store.splitChunk(leafId, current, before, rest);
-      match = SPLIT.exec(rest);
-    }
-    pendingFocus.current = { id: current, caret: 0 };
+    const split = store.typeChunk(leafId, id, next);
+    if (split) pendingFocus.current = { id: split, caret: 0 };
   };
 
   const onKeyPress = (
@@ -192,12 +206,32 @@ export function Notepad({
           focusable={false}
         />
         {chunks.map((item, index) => (
-          <View key={item.id}>
+          <View
+            key={item.id}
+            // Its own stacking layer, so the highlight can sit behind the text.
+            style={styles.chunk}
+            onLayout={(e) => tops.current.set(item.id, e.nativeEvent.layout.y)}
+          >
             {index > 0 && (
               <View
                 style={[
                   styles.divider,
                   { backgroundColor: theme.backgroundSelected },
+                ]}
+              />
+            )}
+            {lit === item.id && (
+              <View
+                style={[
+                  styles.lit,
+                  {
+                    backgroundColor: theme.backgroundSelected,
+                    // Below the divider, when there is one.
+                    top:
+                      index > 0
+                        ? Spacing.three + 1 - Spacing.one
+                        : -Spacing.one,
+                  },
                 ]}
               />
             )}
@@ -365,5 +399,17 @@ const styles = StyleSheet.create({
   },
   placeholder: {
     backgroundColor: 'rgba(128,128,128,0.15)',
+  },
+  chunk: {
+    zIndex: 0,
+  },
+  lit: {
+    position: 'absolute',
+    zIndex: -1,
+    pointerEvents: 'none',
+    left: -Spacing.two,
+    right: -Spacing.two,
+    bottom: -Spacing.one,
+    borderRadius: Spacing.one,
   },
 });
