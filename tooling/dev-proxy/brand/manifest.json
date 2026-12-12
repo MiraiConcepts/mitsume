@@ -1,0 +1,30 @@
+{
+  "name": "Mitsume (Dev)",
+  "short_name": "Mitsume (Dev)",
+  "description": "Personal, local-first notes.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#5B9DFF",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/icons/pwa-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}

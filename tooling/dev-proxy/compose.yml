@@ -15,6 +15,7 @@ services:
       - '4100:4100'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./brand:/srv/brand:ro
     extra_hosts:
       # Lets the container reach the Mac (Metro on :9990); works on colima and
       # Docker Desktop alike.

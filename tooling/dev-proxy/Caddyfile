@@ -33,6 +33,15 @@
 		reverse_proxy mitsume-blobs:8080
 	}
 
+	# Blue icons and a "(Dev)" name, so the installed dev app can't be mistaken
+	# for the real one. Only served here; the app's own are in app/public.
+	@brand path /manifest.json /favicon.png /icons/*
+	handle @brand {
+		root * /srv/brand
+		header Cache-Control no-cache
+		file_server
+	}
+
 	# host.docker.internal = the Mac, from inside the container (see compose.yml).
 	handle {
 		reverse_proxy host.docker.internal:9990
