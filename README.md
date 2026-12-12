@@ -37,7 +37,7 @@ It serves `/sync` and `/blobs/` same-origin, which is how the app finds them.
 
 ## Distribution
 
-Android ships as a universal APK attached to GitHub Releases, tracked by
+Android ships as an arm64 APK attached to GitHub Releases, tracked by
 [Obtainium](https://github.com/ImranR98/Obtainium). Web deploys to the
 self-hosted environment via `ghcr.io/miraiconcepts/mitsume`.
 

@@ -46,9 +46,11 @@ jobs:
       - name: Strip signing (signed locally after download)
         run: node tooling/android-builder/patch-signing.mjs app/android/app/build.gradle --unsigned
 
-      - name: Build release APK (unsigned, universal)
+      # arm64 only: the one phone this ships to. Building all four processor
+      # types makes the APK far bigger and the build slower.
+      - name: Build release APK (unsigned, arm64)
         working-directory: app/android
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 
       - name: Zipalign + stage signing tool
         run: |

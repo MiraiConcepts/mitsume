@@ -27,9 +27,9 @@ echo "==> install Maven Central mirror fallback (Sonatype 403s some networks)"
 mkdir -p ~/.gradle/init.d
 cp /work/tools/mirror.gradle ~/.gradle/init.d/mirror.gradle
 
-echo "==> gradle assembleRelease (universal APK)"
+echo "==> gradle assembleRelease (arm64 APK)"
 cd android
-./gradlew :app:assembleRelease --no-daemon -x lint
+./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon -x lint
 
 echo "==> verify signature"
 APK=app/build/outputs/apk/release/app-release.apk

@@ -3,7 +3,7 @@
 > Releases are **symmetric** (decided 2026-07-07): pushes to `main` only run CI
 > checks; a `v*` tag fires BOTH the web image and the Android APK from the same
 > commit, so both platforms always carry the same version (visible in the
-> in-app version badge, bottom-right). Android lands as a signed universal APK
+> in-app version badge, bottom-right). Android lands as a signed arm64 APK
 > on a GitHub Release, tracked by
 > [Obtainium](https://github.com/ImranR98/Obtainium); web lands as
 > `ghcr.io/miraiconcepts/mitsume:latest`, deployed by Watchtower.
