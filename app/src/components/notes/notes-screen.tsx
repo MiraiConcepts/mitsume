@@ -68,9 +68,10 @@ export function NotesScreen() {
     ]);
     void Promise.all([h.ready, syncedOrTimeout]).then(() => {
       if (!live) return;
-      // Only AFTER the server had its chance to deliver existing state —
-      // seeding earlier would rival the server's 'default' leaf (see doc.ts).
-      h.store.ensureDefaultLeaf();
+      // Only AFTER the server had its chance to deliver existing leaves. If
+      // it delivers them later after all, the spare blank one goes again.
+      const seeded = h.store.ensureDefaultLeaf();
+      if (seeded) void h.synced.then(() => h.store.dropBlankSeed(seeded));
       h.store.migrateNotepads();
       requestDurableStorage();
       startUploader();

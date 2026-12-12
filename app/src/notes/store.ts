@@ -22,8 +22,6 @@ export const UI_ORIGIN = Symbol('mitsume-ui');
  */
 export const TYPING_ORIGIN = Symbol('mitsume-typing');
 
-export const DEFAULT_LEAF_ID = 'default';
-
 /** A line that is only `---` splits a chunk there (the Markdown divider). */
 const SPLIT = /(^|\n)---[ \t]*(\n|$)/;
 export const DEFAULT_LEAF_ICON = 'book';
@@ -73,14 +71,26 @@ export function createNotesStore(doc: Y.Doc) {
   };
 
   /**
-   * Seeds the first leaf under a FIXED key, outside the undo origin, and only
-   * when there are no leaves at all — so deleting it can't bring it back.
-   * Fixed key means concurrent first-boots converge on one leaf instead of
-   * duplicating (Y.Map same-key sets merge; sequence types would not).
+   * Seeds the first leaf, outside the undo origin, and only when there are no
+   * leaves at all — so deleting it can't bring it back. Returns its id, or
+   * null when there was no need. Every device's has its OWN id: under a shared
+   * one, two devices that each wrote notes before their first sync would keep
+   * only one of the two leaves, notes and all (same-key sets in a Y.Map
+   * replace, they don't merge).
    */
-  const ensureDefaultLeaf = () => {
-    if (leaves.size > 0) return;
-    doc.transact(() => putLeaf(DEFAULT_LEAF_ID, DEFAULT_LEAF_ICON, Date.now()));
+  const ensureDefaultLeaf = (id: string = createNoteId()): string | null => {
+    if (leaves.size > 0) return null;
+    doc.transact(() => putLeaf(id, DEFAULT_LEAF_ICON, Date.now()));
+    return id;
+  };
+
+  /**
+   * Takes back a seeded leaf nobody wrote in, once the first sync shows there
+   * were leaves elsewhere all along. Keeps it if it's the only one.
+   */
+  const dropBlankSeed = (leafId: string) => {
+    if (leaves.has(leafId) && itemsMapFor(leafId).size === 0)
+      deleteLeaf(leafId);
   };
 
   /**
@@ -492,6 +502,7 @@ export function createNotesStore(doc: Y.Doc) {
     leaves,
     transactUI,
     ensureDefaultLeaf,
+    dropBlankSeed,
     listLeaves,
     createLeaf,
     moveLeaf,

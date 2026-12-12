@@ -14,9 +14,8 @@ export type NotesHandle = {
   /**
    * Resolves on the FIRST server sync (immediately when no provider is
    * configured; never when the server is unreachable — race with a timeout).
-   * Seeding the first leaf must wait for this: seeding before the server
-   * doc arrives creates a rival 'default' Y.Map whose same-key CRDT merge can
-   * clobber the server's leaf — and its items — on a fresh cache.
+   * Seeding the first leaf waits for this, so a fresh device opens on the
+   * leaves the server has rather than on a blank one of its own.
    */
   synced: Promise<void>;
   /** Null when no sync URL is configured (e.g. native without EXPO_PUBLIC_SYNC_URL). */

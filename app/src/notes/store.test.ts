@@ -1,9 +1,11 @@
 import * as Y from 'yjs';
 
 import { ringSlots } from './canvas-math';
-import { DEFAULT_LEAF_ID, createNotesStore } from './store';
+import { createNotesStore } from './store';
 
 import type { ImageItem, IngestedImage, TextItem } from './types';
+
+const DEFAULT_LEAF_ID = 'first-leaf';
 
 const makeItem = (overrides: Partial<ImageItem> = {}): ImageItem => ({
   id: 'item-1',
@@ -40,15 +42,60 @@ const ingested = (): IngestedImage => {
 describe('createNotesStore', () => {
   it('seeds the first leaf idempotently', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     expect(store.listLeaves()).toHaveLength(1);
     expect(store.listLeaves()[0].id).toBe(DEFAULT_LEAF_ID);
   });
 
+  describe('two devices before their first sync', () => {
+    const device = (note?: string) => {
+      const doc = new Y.Doc();
+      const store = createNotesStore(doc);
+      const leaf = store.ensureDefaultLeaf()!;
+      if (note) store.insertTextChunk(leaf, null, note);
+      return { doc, store, leaf };
+    };
+    const sync = (a: Y.Doc, b: Y.Doc) => {
+      Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+      Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+    };
+
+    it('keep the notes written on both', () => {
+      const phone = device('phone note');
+      const web = device('web note');
+      sync(phone.doc, web.doc);
+      for (const { store } of [phone, web]) {
+        store.dropBlankSeed(phone.leaf);
+        store.dropBlankSeed(web.leaf);
+        const notes = store
+          .listLeaves()
+          .flatMap(({ id }) => [...store.itemsMapFor(id).values()])
+          .map((item) => String(item.get('text')));
+        expect(notes.sort()).toEqual(['phone note', 'web note']);
+      }
+    });
+
+    it('drop the leaf nothing was written in', () => {
+      const server = device('kept');
+      const fresh = device();
+      sync(server.doc, fresh.doc);
+      fresh.store.dropBlankSeed(fresh.leaf);
+      expect(fresh.store.listLeaves().map(({ id }) => id)).toEqual([
+        server.leaf,
+      ]);
+    });
+
+    it('keep a blank leaf when it is the only one', () => {
+      const only = device();
+      only.store.dropBlankSeed(only.leaf);
+      expect(only.store.listLeaves()).toHaveLength(1);
+    });
+  });
+
   it('adds new leaves at the end of the rail', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     // Created "earlier" than the seeded leaf, yet still listed after it.
     const a = store.createLeaf('heart', 1000);
     const b = store.createLeaf('cart', 2000);
@@ -79,7 +126,7 @@ describe('createNotesStore', () => {
 
   it('moves a leaf to any position', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     const a = store.createLeaf('heart');
     const b = store.createLeaf('cart');
     const ids = () => store.listLeaves().map((leaf) => leaf.id);
@@ -93,7 +140,7 @@ describe('createNotesStore', () => {
 
   it('deletes a leaf with its items and notepad, returning its hashes', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     const other = store.createLeaf('heart');
     store.addItem(other, makeItem());
     store.insertTextChunk(other, null, 'gone soon');
@@ -108,24 +155,24 @@ describe('createNotesStore', () => {
 
   it('refuses to delete the last leaf', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     expect(store.deleteLeaf(DEFAULT_LEAF_ID)).toEqual([]);
     expect(store.listLeaves()).toHaveLength(1);
   });
 
   it('does not bring back a deleted first leaf', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     const other = store.createLeaf('heart');
     store.deleteLeaf(DEFAULT_LEAF_ID);
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     expect(store.listLeaves().map((leaf) => leaf.id)).toEqual([other]);
   });
 
   describe('chunks', () => {
     const setup = () => {
       const store = createNotesStore(new Y.Doc());
-      store.ensureDefaultLeaf();
+      store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       return store;
     };
     const L = DEFAULT_LEAF_ID;
@@ -277,7 +324,7 @@ describe('createNotesStore', () => {
 
   it('round-trips item add / get / update / delete', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     store.addItem(DEFAULT_LEAF_ID, makeItem());
     expect(store.getItem(DEFAULT_LEAF_ID, 'item-1')).toMatchObject({
       x: 0,
@@ -295,7 +342,7 @@ describe('createNotesStore', () => {
 
   it('computes nextZ above all existing items', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     expect(store.nextZ(DEFAULT_LEAF_ID)).toBe(1);
     store.addItem(DEFAULT_LEAF_ID, makeItem({ id: 'a', z: 5 }));
     store.addItem(DEFAULT_LEAF_ID, makeItem({ id: 'b', z: 2 }));
@@ -304,7 +351,7 @@ describe('createNotesStore', () => {
 
   it('counts blob references across all leaves', () => {
     const store = createNotesStore(new Y.Doc());
-    store.ensureDefaultLeaf();
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
     const other = store.createLeaf('disc');
     store.addItem(DEFAULT_LEAF_ID, makeItem({ id: 'a' }));
     store.addItem(other, makeItem({ id: 'b' }));
@@ -321,7 +368,7 @@ describe('createNotesStore', () => {
   describe('undo', () => {
     it('undoes and redoes UI item operations', () => {
       const store = createNotesStore(new Y.Doc());
-      store.ensureDefaultLeaf();
+      store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       const undo = store.createUndoManager(DEFAULT_LEAF_ID);
       store.addItem(DEFAULT_LEAF_ID, makeItem());
       undo.undo();
@@ -334,7 +381,7 @@ describe('createNotesStore', () => {
 
     it('restores a deleted item with all fields on undo', () => {
       const store = createNotesStore(new Y.Doc());
-      store.ensureDefaultLeaf();
+      store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       const undo = store.createUndoManager(DEFAULT_LEAF_ID);
       store.addItem(DEFAULT_LEAF_ID, makeItem({ x: 128 }));
       undo.stopCapturing();
@@ -348,7 +395,7 @@ describe('createNotesStore', () => {
 
     it('keeps separate undo steps across stopCapturing boundaries', () => {
       const store = createNotesStore(new Y.Doc());
-      store.ensureDefaultLeaf();
+      store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       const undo = store.createUndoManager(DEFAULT_LEAF_ID);
       store.addItem(DEFAULT_LEAF_ID, makeItem());
       undo.stopCapturing();
@@ -361,7 +408,7 @@ describe('createNotesStore', () => {
 
     it('ignores changes made outside the UI origin', () => {
       const store = createNotesStore(new Y.Doc());
-      store.ensureDefaultLeaf();
+      store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       const undo = store.createUndoManager(DEFAULT_LEAF_ID);
       // Simulates a provider/remote write: no UI origin on the transaction.
       store.doc.transact(() => {
@@ -377,7 +424,7 @@ describe('createNotesStore', () => {
 
     it('scopes undo to its own canvas', () => {
       const store = createNotesStore(new Y.Doc());
-      store.ensureDefaultLeaf();
+      store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       const other = store.createLeaf('brain');
       const undoDefault = store.createUndoManager(DEFAULT_LEAF_ID);
       store.addItem(other, makeItem());
