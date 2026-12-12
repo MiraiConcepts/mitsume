@@ -13,6 +13,8 @@ import { Database } from '@hocuspocus/extension-database';
 import { Server } from '@hocuspocus/server';
 import { DatabaseSync } from 'node:sqlite';
 
+import type { IncomingMessage } from 'node:http';
+
 const PORT = Number(process.env.PORT ?? 1234);
 const SQLITE_PATH = process.env.SQLITE_PATH ?? '/data/documents.sqlite';
 
@@ -33,6 +35,25 @@ const upsertState = db.prepare(
      state = excluded.state, updated_at = excluded.updated_at`,
 );
 
+/**
+ * Whether a connection comes from mitsume's own page. A browser lets any site
+ * open a websocket anywhere and says which site in `Origin`; with no login,
+ * that is all that keeps other sites out. Android sends this server's own
+ * address, and something that isn't a browser sends none.
+ */
+const fromOwnSite = ({ headers }: IncomingMessage): boolean => {
+  if (!headers.origin) return true;
+  const forwarded = headers['x-forwarded-host'];
+  const host = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+    ?.split(',')[0]
+    .trim();
+  try {
+    return new URL(headers.origin).host === (host ?? headers.host);
+  } catch {
+    return false;
+  }
+};
+
 const server = new Server({
   port: PORT,
   address: '0.0.0.0',
@@ -49,6 +70,12 @@ const server = new Server({
       },
     }),
   ],
+  onUpgrade: async ({ request, socket }) => {
+    if (fromOwnSite(request)) return;
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    // As below: an empty error stops the upgrade without crashing.
+    throw null;
+  },
   onRequest: async ({ request, response }) => {
     if (request.url === '/health') {
       response.writeHead(200, { 'Content-Type': 'text/plain' });
