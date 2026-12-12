@@ -12,7 +12,7 @@ services:
     container_name: mitsume-dev-proxy
     image: caddy:2-alpine
     ports:
-      - '8880:8880'
+      - '4100:4100'
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     extra_hosts:

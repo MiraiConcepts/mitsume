@@ -26,7 +26,7 @@ The calendar that used to live here is now
 ```sh
 cd app
 bun install
-bun run web:proxy   # Metro on :8081; browse the dev proxy at :8880
+bun run web:proxy   # Metro on :8081; browse the dev proxy at :4100
 bun run typecheck
 bun run lint
 bun test $(find src -name '*.test.ts')

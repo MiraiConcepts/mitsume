@@ -44,7 +44,7 @@ helper scripts.
 - Always `cd app/` first, then plain `bun run web:proxy` — NOT `--bun`
   (breaks file watching → stale bundles; found 2026-07-12). Edits then ship on
   save; only metro.config.js changes need a Metro restart.
-- Browse the dockerized dev proxy at `http://localhost:8880` (which serves
+- Browse the dockerized dev proxy at `http://localhost:4100` (which serves
   `/sync` and `/blobs/` same-origin), NOT Metro's `:9990` directly. Start it
   from `tooling/dev-proxy/`: `docker compose up -d`. No `.env` needed — both
   services are authless and built locally from `server/`. Docker runtime is
@@ -80,5 +80,5 @@ helper scripts.
   the APK's canvas is local-only. Web derives both from the page origin. Fix by
   setting them in `.github/workflows/android-apk.yml`.
 - Rounded UI is 4px (`Spacing.one`).
-- Port 8080 on this Mac belongs to an unrelated dev server; mitsume tooling
-  uses 8880.
+- Port 8080 on this Mac belongs to an unrelated dev server; mitsume's dev proxy
+  is fixed at 4100 and hitome's at 4000, so both run side by side.

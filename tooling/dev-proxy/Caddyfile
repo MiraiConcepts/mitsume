@@ -4,9 +4,9 @@
 # so the browser would block its requests. This proxy puts Metro and both
 # services behind ONE local origin, exactly like production:
 #
-#   http://localhost:8880/        → Metro dev server on the host (incl. HMR websocket)
-#   http://localhost:8880/sync/*  → local mitsume-sync (notes doc sync, websocket)
-#   http://localhost:8880/blobs/* → local mitsume-blobs (pasted-image bytes)
+#   http://localhost:4100/        → Metro dev server on the host (incl. HMR websocket)
+#   http://localhost:4100/sync/*  → local mitsume-sync (notes doc sync, websocket)
+#   http://localhost:4100/blobs/* → local mitsume-blobs (pasted-image bytes)
 #
 # Usage:
 #   docker compose -f tooling/dev-proxy/compose.yml up -d      # start
@@ -17,7 +17,7 @@
 #
 # app/.env needs nothing for web — /sync and /blobs/ resolve against the page origin.
 
-:8880 {
+:4100 {
 	# Notes backend, same-origin like production (see docs/Deploy.md). The ws
 	# client connects to bare /sync (no trailing slash), which handle_path
 	# /sync/* would NOT match — hence the explicit two-form matcher.

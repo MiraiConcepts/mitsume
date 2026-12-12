@@ -21,5 +21,5 @@ Images `ghcr.io/miraiconcepts/mitsume-sync` + `mitsume-blobs` build on every `v*
 tag (`.github/workflows/server-images.yml`); Watchtower redeploys.
 
 Local dev runs the same containers via `tooling/dev-proxy/compose.yml`
-(built from this directory, proxied at `http://localhost:8880/sync` and
+(built from this directory, proxied at `http://localhost:4100/sync` and
 `/blobs/`).
