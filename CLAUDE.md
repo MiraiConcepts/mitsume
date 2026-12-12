@@ -77,7 +77,8 @@ helper scripts.
   local-first, so a device holds a replica, not the archive. Backups cover
   `MITSUME_SYNC_VOLUME` and `MITSUME_BLOBS_VOLUME`.
 - **Android does not sync.** No `EXPO_PUBLIC_SYNC_URL`/`_BLOBS_URL` is baked, so
-  the APK's canvas is local-only. Web derives both from the page origin. Fix by
+  the APK's notes live only in its own storage (`notes/persistence.ts`) and go
+  with an uninstall. Web derives both from the page origin. Fix by
   setting them in `.github/workflows/android-apk.yml`.
 - Rounded UI is 4px (`Spacing.one`).
 - Port 8080 on this Mac belongs to an unrelated dev server; mitsume's dev proxy

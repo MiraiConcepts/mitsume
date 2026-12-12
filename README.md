@@ -42,4 +42,4 @@ Android ships as a universal APK attached to GitHub Releases, tracked by
 self-hosted environment via `ghcr.io/miraiconcepts/mitsume`.
 
 > Notes do **not** sync on Android yet — no backend URL is baked into the APK,
-> so the canvas is local-only there. See [docs/Deploy.md](docs/Deploy.md).
+> so they are saved only on the phone and go if you uninstall the app. See [docs/Deploy.md](docs/Deploy.md).

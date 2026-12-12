@@ -122,7 +122,7 @@ happen locally, Obtainium tracks the GitHub Releases feed. Full flow in
 `docs/Release.md`.
 
 Note that CI bakes no `EXPO_PUBLIC_SYNC_URL`/`EXPO_PUBLIC_BLOBS_URL`, so the
-Android canvas is **local-only** — it does not sync. Web derives both from the
+Android notes are **local-only** (saved in the app's storage, not synced). Web derives both from the
 page origin and is unaffected. See `app/.env.example`.
 
 ## Local web dev (same-origin without Docker)

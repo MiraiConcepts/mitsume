@@ -18,7 +18,8 @@
   (Memoka precedent signed in CI via `KEYSTORE_BASE64` secret; mitsume deliberately
   keeps key custody local.)
 - **No baked server URL.** Web derives `/sync` and `/blobs/` from the page origin;
-  an APK has none, so the Android canvas is **local-only** — it does not sync. Setting
+  an APK has none, so Android notes are **local-only**: saved in the app's own
+  storage, gone if it is uninstalled, and not synced. Setting
   `EXPO_PUBLIC_SYNC_URL`/`EXPO_PUBLIC_BLOBS_URL` in the APK workflow would change that,
   and the ts.net hostname is public-by-decision if you do (already exposed via
   Certificate Transparency, unreachable off-tailnet; Funnel off).
@@ -44,7 +45,7 @@
    ./tooling/android-builder/sign-release.sh
    ```
    (Downloads the artifact, signs with `~/.mitsume-keys` in a small JRE container,
-   verifies the signature + baked URL, creates the GitHub Release with the APK.)
+   verifies the signature, creates the GitHub Release with the APK.)
 5. Obtainium picks up the APK on its next poll; Watchtower deploys the web image
    on its next cycle. Verify parity via the version badge on both.
 

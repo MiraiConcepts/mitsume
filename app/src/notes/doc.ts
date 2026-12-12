@@ -9,7 +9,7 @@ import { createNotesStore, type NotesStore } from './store';
 export type NotesHandle = {
   doc: Y.Doc;
   store: NotesStore;
-  /** Resolves when the local cache has loaded (immediately on native). */
+  /** Resolves when the doc saved on this device has loaded. */
   ready: Promise<void>;
   /**
    * Resolves on the FIRST server sync (immediately when no provider is
@@ -27,7 +27,7 @@ let handle: NotesHandle | null = null;
 
 /**
  * Lazily opens the app-wide notes doc — one Y.Doc holding every leaf (V1),
- * meshing y-indexeddb (local cache) with the Hocuspocus provider (server =
+ * meshing the copy saved on this device with the Hocuspocus provider (server =
  * source of truth; offline edits merge on reconnect). Lazy because module
  * scope also runs during the static web export (Node), where neither
  * indexedDB nor window exist: call from client code (mount effect), never at
