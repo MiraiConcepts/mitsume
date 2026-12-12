@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +16,8 @@ import { isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
+import { caretOf, setCaret } from './field-caret';
+import { NoteInput } from './note-input';
 import { usePasteImages } from './use-paste';
 
 import type { NotesStore } from '@/notes/store';
@@ -28,6 +29,7 @@ import type {
 } from '@/notes/types';
 import type {
   NativeSyntheticEvent,
+  TextInput,
   TextInputKeyPressEventData,
   TextStyle,
 } from 'react-native';
@@ -261,7 +263,7 @@ export function Notepad({
           </View>
         ))}
         {tail && (
-          <TextInput
+          <NoteInput
             ref={tailField}
             value=""
             onChangeText={onTailChange}
@@ -310,7 +312,7 @@ function TextChunk({
   onBlur: () => void;
 }) {
   return (
-    <TextInput
+    <NoteInput
       ref={register}
       value={item.text}
       onChangeText={onChange}
@@ -340,23 +342,6 @@ function ImageChunk({ item }: { item: ImageItem }) {
   ) : (
     <View style={[styles.image, styles.placeholder, { aspectRatio }]} />
   );
-}
-
-/** The caret on web, read off the textarea (selection events lag there). */
-function caretOf(target: unknown): { start: number; end: number } | null {
-  const field = target as { selectionStart?: number; selectionEnd?: number };
-  return typeof field?.selectionStart === 'number'
-    ? { start: field.selectionStart, end: field.selectionEnd ?? 0 }
-    : null;
-}
-
-function setCaret(field: TextInput, caret: number) {
-  // Web hands back the textarea itself; native has setSelection.
-  const target = field as unknown as {
-    setSelectionRange?: (start: number, end: number) => void;
-  };
-  if (target.setSelectionRange) target.setSelectionRange(caret, caret);
-  else field.setSelection(caret, caret);
 }
 
 // RN Web renders a multiline TextInput as a <textarea>: drop the focus ring

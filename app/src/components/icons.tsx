@@ -3,7 +3,12 @@
 // lucide API (`size`, `color`) to keep call sites simple.
 import { SvgXml } from 'react-native-svg';
 
-import { AddOutlineBody, LeafIconBodies } from '@/constants/icon-paths';
+import {
+  AddOutlineBody,
+  BreakBody,
+  CheckboxBody,
+  LeafIconBodies,
+} from '@/constants/icon-paths';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 
@@ -17,6 +22,14 @@ const svg = (body: string, size: number, color: string) =>
 
 export function AddIcon({ size = 24, color }: IconProps) {
   return <SvgXml xml={svg(AddOutlineBody, size, color)} />;
+}
+
+export function CheckboxIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(CheckboxBody, size, color)} />;
+}
+
+export function BreakIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(BreakBody, size, color)} />;
 }
 
 /**

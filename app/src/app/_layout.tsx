@@ -6,7 +6,6 @@ import { StyleSheet, useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { BootScreen } from '@/components/boot-screen';
-import { VersionBadge } from '@/components/version-badge';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { useSilentReload } from '@/hooks/use-silent-reload';
 
@@ -30,14 +29,7 @@ export default function RootLayout() {
     // platform, web included — gestures aren't recognized outside this view.
     <GestureHandlerRootView style={styles.root}>
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-        {ready ? (
-          <>
-            <Slot />
-            <VersionBadge />
-          </>
-        ) : (
-          <BootScreen />
-        )}
+        {ready ? <Slot /> : <BootScreen />}
       </ThemeProvider>
     </GestureHandlerRootView>
   );

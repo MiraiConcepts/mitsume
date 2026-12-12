@@ -1,0 +1,44 @@
+import { useEffect } from 'react';
+
+import type { EditorHub } from './editor-hub';
+
+const isMac =
+  typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+
+/** No mouse, so most likely no ⌘ or Ctrl key either (a phone's browser). */
+const isTouch =
+  typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
+
+/** What the legend shows: the keys, or on a phone what to type. */
+export const SHORTCUT_LABELS = isTouch
+  ? { box: '[] space', break: '---' }
+  : isMac
+    ? { box: '⌘ K', break: '⌘ Enter' }
+    : { box: 'Ctrl K', break: 'Ctrl Enter' };
+
+/**
+ * mod+K and mod+Enter while typing in a note. Caught on the way down, so the
+ * field never sees the key, nor does the browser (mod+K is its search). Ctrl
+ * is left alone on a Mac, where ctrl+K deletes to the end of the line.
+ */
+export function useShortcuts(hub: EditorHub): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.shiftKey || e.altKey || !hub.typing()) return;
+      const run =
+        e.key.toLowerCase() === 'k'
+          ? hub.toggleBox
+          : e.key === 'Enter'
+            ? hub.insertBreak
+            : null;
+      if (!run) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // Holding the keys down is still one press.
+      if (!e.repeat) run();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [hub]);
+}

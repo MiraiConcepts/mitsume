@@ -140,15 +140,17 @@ export function CanvasView({
   const viewportRef = useRef<View>(null);
 
   const allItems = useYSnapshot<CanvasItems>(store.itemsMapFor(canvasId));
-  // An empty note has no card until you type into it (its slot stays held).
+  // An empty note has no card until you type into it (its slot stays held),
+  // except the one being edited here.
   const items = useMemo(
     () =>
       Object.fromEntries(
         Object.entries(allItems).filter(
-          ([, item]) => !(isTextItem(item) && item.text === '')
+          ([id, item]) =>
+            !(isTextItem(item) && item.text === '' && id !== editingId)
         )
       ),
-    [allItems]
+    [allItems, editingId]
   );
 
   // The one in-flight settle animation (single interacting item at a time).
@@ -410,15 +412,32 @@ export function CanvasView({
     },
     [api, handlers]
   );
+  // A card just broken off, to go to once it's on the canvas: it may have
+  // landed out of view.
+  const following = useRef<string | null>(null);
   const editItem = useCallback(
     (id: string, text: string) => {
-      // Typing `---` on the card splits it: the new card takes the rest, and
-      // editing ends here rather than following the caret across cards.
-      if (store.typeChunk(canvasId, id, text)) setEditingId(null);
+      // A break on the card splits it: the new card takes the rest, and
+      // editing carries on there.
+      const split = store.typeChunk(canvasId, id, text);
+      if (!split) return;
+      following.current = split;
+      handlers.select(split);
+      setEditingId(split);
     },
-    [store, canvasId]
+    [store, canvasId, handlers]
   );
-  const endEdit = useCallback(() => setEditingId(null), []);
+  useEffect(() => {
+    const item = following.current && items[following.current];
+    if (!item) return;
+    following.current = null;
+    api.flyTo(focusCamera(live.current.viewport, item));
+  }, [items, api]);
+  // Only the card that lost focus: another may have taken over the editing.
+  const endEdit = useCallback(
+    (id: string) => setEditingId((now) => (now === id ? null : now)),
+    []
+  );
   const toggleItem = useCallback(
     (id: string, line: number) => {
       const item = live.current.items[id];

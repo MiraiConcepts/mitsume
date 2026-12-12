@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -13,12 +13,14 @@ import { isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 
 import { CardMarkdown } from './card-markdown';
+import { setCaret } from './field-caret';
+import { NoteInput } from './note-input';
 
 import type { Rect } from '@/notes/canvas-math';
 import type { CanvasItem as CanvasItemData } from '@/notes/types';
 import type { SettleRect } from './settle';
 import type { SharedValue } from 'react-native-reanimated';
-import type { TextStyle, ViewStyle } from 'react-native';
+import type { TextInput, TextStyle, ViewStyle } from 'react-native';
 
 const DRAG_MIN_DISTANCE = 2;
 
@@ -74,7 +76,7 @@ export function CanvasItem({
   /** A text card being edited on the canvas. */
   editing?: boolean;
   onEdit: (id: string, text: string) => void;
-  onEditEnd: () => void;
+  onEditEnd: (id: string) => void;
   /** A task box on a text card's `line` was tapped. */
   onToggle: (id: string, line: number) => void;
 }) {
@@ -134,7 +136,7 @@ export function CanvasItem({
             editing={editing}
             onFit={onFitHeight && ((h) => onFitHeight(item.id, h))}
             onEdit={(text) => onEdit(item.id, text)}
-            onEditEnd={onEditEnd}
+            onEditEnd={() => onEditEnd(item.id)}
             onToggle={(line) => onToggle(item.id, line)}
           />
         ) : (
@@ -244,7 +246,7 @@ function TextCard({
   );
 }
 
-/** The raw note in a text box over the card, caret at the end, Esc leaves. */
+/** The raw note in a text box over the card; Esc leaves. */
 function CardEditor({
   text,
   color,
@@ -261,18 +263,12 @@ function CardEditor({
     const input = field.current;
     if (!input) return;
     input.focus();
-    // Web hands back the textarea itself; native has setSelection.
-    const end = text.length;
-    const target = input as unknown as {
-      setSelectionRange?: (start: number, end: number) => void;
-    };
-    if (target.setSelectionRange) target.setSelectionRange(end, end);
-    else input.setSelection(end, end);
+    setCaret(input, text.length);
     // Only on opening: later renders must leave the caret where you put it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <TextInput
+    <NoteInput
       ref={field}
       value={text}
       onChangeText={onEdit}

@@ -1,4 +1,29 @@
-import { diffEdit } from './text-edit';
+import {
+  assistChange,
+  breakAt,
+  continueList,
+  diffEdit,
+  expandBox,
+  toggleBoxes,
+} from './text-edit';
+
+import type { TextState } from './text-edit';
+
+/** `|` marks the caret, or each end of a selection. */
+const at = (marked: string): TextState => {
+  const start = marked.indexOf('|');
+  const last = marked.lastIndexOf('|');
+  return {
+    text: marked.replaceAll('|', ''),
+    start,
+    end: last === start ? start : last - 1,
+  };
+};
+const show = (s: TextState | null): string | null =>
+  s &&
+  (s.start === s.end
+    ? `${s.text.slice(0, s.start)}|${s.text.slice(s.start)}`
+    : `${s.text.slice(0, s.start)}|${s.text.slice(s.start, s.end)}|${s.text.slice(s.end)}`);
 
 /** Applying an edit is the inverse of computing one — every case must round-trip. */
 const apply = (prev: string, edit: ReturnType<typeof diffEdit>): string =>
@@ -84,5 +109,116 @@ describe('diffEdit', () => {
     ];
     for (const [prev, next] of cases)
       expect(apply(prev, diffEdit(prev, next))).toBe(next);
+  });
+});
+
+describe('toggleBoxes', () => {
+  const toggle = (marked: string) => {
+    const s = at(marked);
+    return show(toggleBoxes(s.text, s));
+  };
+
+  it('boxes the caret line and keeps the caret in the same word', () => {
+    expect(toggle('a\nmi|lk\nb')).toBe('a\n- [ ] mi|lk\nb');
+    expect(toggle('|')).toBe('- [ ] |');
+    expect(toggle('|milk')).toBe('- [ ] |milk');
+  });
+
+  it('takes the box off again, ticked or not', () => {
+    expect(toggle('- [ ] mi|lk')).toBe('mi|lk');
+    expect(toggle('  - [x] milk|')).toBe('  milk|');
+    expect(toggle('- [ ] |')).toBe('|');
+  });
+
+  it('replaces a bullet or number and keeps the indent', () => {
+    expect(toggle('  - milk|')).toBe('  - [ ] milk|');
+    expect(toggle('2. milk|')).toBe('- [ ] milk|');
+  });
+
+  it('boxes every selected line, skipping blanks and finished boxes', () => {
+    expect(toggle('|a\n\n- [x] b\nc|')).toBe('- [ ] |a\n\n- [x] b\n- [ ] c|');
+    expect(toggle('- [ ] |a\n- [x] b|')).toBe('|a\nb|');
+  });
+
+  it('leaves out a line the selection only touches the start of', () => {
+    expect(toggle('|a\n|b')).toBe('- [ ] |a\n|b');
+  });
+});
+
+describe('breakAt', () => {
+  const brk = (marked: string) => {
+    const s = at(marked);
+    return breakAt(s.text, s);
+  };
+
+  it('puts the break at the caret, taking one newline from each side', () => {
+    expect(brk('one|')).toBe('one\n---\n');
+    expect(brk('one|two')).toBe('one\n---\ntwo');
+    expect(brk('one\n|two')).toBe('one\n---\ntwo');
+    expect(brk('one|\ntwo')).toBe('one\n---\ntwo');
+    expect(brk('|one')).toBe('---\none');
+  });
+
+  it('does nothing in a blank note', () => {
+    expect(brk('|')).toBeNull();
+    expect(brk(' \n|')).toBeNull();
+  });
+});
+
+describe('continueList', () => {
+  const enter = (marked: string) => {
+    const s = at(marked);
+    return show(continueList(s.text, s.start));
+  };
+
+  it('starts the next item with the same marker', () => {
+    expect(enter('- [x] milk|')).toBe('- [x] milk\n- [ ] |');
+    expect(enter('  * milk|')).toBe('  * milk\n  * |');
+    expect(enter('9. milk|')).toBe('9. milk\n10. |');
+    expect(enter('- mi|lk\n- b')).toBe('- mi\n- |lk\n- b');
+  });
+
+  it('ends the list on an empty item', () => {
+    expect(enter('- [ ] a\n- [ ] |')).toBe('- [ ] a\n|');
+    expect(enter('- |')).toBe('|');
+  });
+
+  it('leaves plain lines, and a caret inside the marker, alone', () => {
+    expect(enter('milk|')).toBeNull();
+    expect(enter('|- milk')).toBeNull();
+  });
+});
+
+describe('expandBox', () => {
+  const space = (marked: string) => {
+    const s = at(marked);
+    return show(expandBox(s.text, s.start));
+  };
+
+  it('turns [] at the start of a line into a box', () => {
+    expect(space('a\n[]|')).toBe('a\n- [ ] |');
+    expect(space('- []|milk')).toBe('- [ ] |milk');
+  });
+
+  it('ignores brackets further along the line', () => {
+    expect(space('see []|')).toBeNull();
+  });
+});
+
+describe('assistChange', () => {
+  it('spots an Enter or Space in a whole-value change', () => {
+    expect(show(assistChange('- a', '- a\n', 3))).toBe('- a\n- |');
+    expect(show(assistChange('[]', '[] ', null))).toBe('- [ ] |');
+  });
+
+  it('uses the caret when the line break sits next to another', () => {
+    expect(show(assistChange('- a\n- b', '- a\n\n- b', 3))).toBe(
+      '- a\n- |\n- b'
+    );
+  });
+
+  it('leaves other typing and deletions alone', () => {
+    expect(assistChange('- a', '- ab', 3)).toBeNull();
+    expect(assistChange('- a\n', '- a', 4)).toBeNull();
   });
 });

@@ -7,6 +7,11 @@ import {
   useWindowDimensions,
 } from 'react-native';
 
+import {
+  SafeAreaInsetsContext,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -26,9 +31,11 @@ import {
 
 import { CanvasView } from './canvas-view';
 import { DeleteLeafDialog } from './delete-leaf-dialog';
+import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
 import { LeafBar } from './leaf-bar';
 import { Notepad } from './notepad';
+import { ShortcutBar } from './shortcut-bar';
 
 import type { Spotlight } from './notepad';
 
@@ -89,6 +96,10 @@ export function NotesScreen() {
 function NotesReady({ handle }: { handle: NotesHandle }) {
   const { store } = handle;
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  // Everything above the shortcut bar is clear of the bottom edge already.
+  const aboveBar = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
+  const [hub] = useState(createEditorHub);
   const { width } = useWindowDimensions();
   const narrow = width < SPLIT_MIN_WIDTH;
   // Snapshot subscribes this component to leaf changes (from this device or
@@ -179,50 +190,60 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const showCanvas = !narrow || view === 'canvas';
   return (
     <ThemedView style={styles.root}>
-      <LeafBar
-        leaves={leaves}
-        activeId={activeId}
-        viewOf={narrow ? viewOf : undefined}
-        onView={showView}
-        onSelect={tapLeaf}
-        onAdd={() => setPickerOpen(true)}
-        onDelete={askDelete}
-        onMove={moveLeaf}
-      />
-      {showNotes && (
-        // Edge to edge, Android no longer resizes the window for the
-        // keyboard: lift the notes above it so the line you type stays seen.
-        <KeyboardAvoidingView
-          style={styles.notepad}
-          behavior={Platform.OS === 'android' ? 'padding' : undefined}
-        >
-          <Notepad
-            key={activeId}
-            leafId={activeId}
-            store={store}
-            spotlight={spotlight}
-          />
-        </KeyboardAvoidingView>
-      )}
-      {showNotes && showCanvas && (
-        <View
-          style={[
-            styles.divider,
-            { backgroundColor: theme.backgroundSelected },
-          ]}
-        />
-      )}
-      {showCanvas && (
-        <View style={styles.canvas}>
-          <CanvasView
-            key={activeId}
-            canvasId={activeId}
-            store={store}
-            autoFit={!narrow}
-            onSpotlight={spotlightNote}
-          />
-        </View>
-      )}
+      {/* Edge to edge, Android no longer resizes the window for the keyboard:
+          lift everything above it so the line you type, and the bar, stay
+          seen. */}
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'android' ? 'padding' : undefined}
+      >
+        <EditorHubContext value={hub}>
+          <SafeAreaInsetsContext value={aboveBar}>
+            <View style={styles.leaf}>
+              <LeafBar
+                leaves={leaves}
+                activeId={activeId}
+                viewOf={narrow ? viewOf : undefined}
+                onView={showView}
+                onSelect={tapLeaf}
+                onAdd={() => setPickerOpen(true)}
+                onDelete={askDelete}
+                onMove={moveLeaf}
+              />
+              {showNotes && (
+                <View style={styles.notepad}>
+                  <Notepad
+                    key={activeId}
+                    leafId={activeId}
+                    store={store}
+                    spotlight={spotlight}
+                  />
+                </View>
+              )}
+              {showNotes && showCanvas && (
+                <View
+                  style={[
+                    styles.divider,
+                    { backgroundColor: theme.backgroundSelected },
+                  ]}
+                />
+              )}
+              {showCanvas && (
+                <View style={styles.canvas}>
+                  <CanvasView
+                    key={activeId}
+                    canvasId={activeId}
+                    store={store}
+                    autoFit={!narrow}
+                    onSpotlight={spotlightNote}
+                  />
+                </View>
+              )}
+            </View>
+          </SafeAreaInsetsContext>
+        </EditorHubContext>
+        <ShortcutBar hub={hub} />
+      </KeyboardAvoidingView>
       <IconPicker
         visible={pickerOpen}
         onPick={addLeaf}
@@ -239,6 +260,9 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
 
 const styles = StyleSheet.create({
   root: {
+    flex: 1,
+  },
+  leaf: {
     flex: 1,
     flexDirection: 'row',
   },
