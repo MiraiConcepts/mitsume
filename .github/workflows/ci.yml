@@ -32,3 +32,7 @@ jobs:
 
       - name: Test
         run: bun run test -- --ci
+
+      - name: Test the sync server's link previews
+        working-directory: server/sync
+        run: bun test preview.test.ts

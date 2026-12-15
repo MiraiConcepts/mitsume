@@ -12,7 +12,7 @@ FROM node:24-alpine
 ENV NODE_ENV=production PORT=1234 SQLITE_PATH=/data/documents.sqlite
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
-COPY package.json index.ts ./
+COPY package.json index.ts preview.ts ./
 # SQLite volume root, owned by the runtime uid — a host bind mount must
 # likewise be writable by uid 1000 (node).
 RUN mkdir -p /data && chown node:node /data

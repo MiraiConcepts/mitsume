@@ -8,12 +8,16 @@
  * proxies /sync/* to this container and tailnet reachability is the auth
  * boundary (see docs/Deploy.md). Stores are
  * debounced (2s default) and flushed on SIGINT/SIGTERM by Hocuspocus itself.
+ * It also looks up link previews for the app (GET /preview?url=…, see
+ * preview.ts), being the one part of the backend that runs code.
  */
 import { Database } from '@hocuspocus/extension-database';
 import { Server } from '@hocuspocus/server';
 import { DatabaseSync } from 'node:sqlite';
 
-import type { IncomingMessage } from 'node:http';
+import { previewOf } from './preview.ts';
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 const PORT = Number(process.env.PORT ?? 1234);
 const SQLITE_PATH = process.env.SQLITE_PATH ?? '/data/documents.sqlite';
@@ -54,6 +58,31 @@ const fromOwnSite = ({ headers }: IncomingMessage): boolean => {
   }
 };
 
+/** GET /preview?url=…: what a linked page says about itself, as JSON. */
+const answerPreview = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> => {
+  const reply = (status: number, body: unknown, maxAge = 0) => {
+    response.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Cache-Control': maxAge ? `private, max-age=${maxAge}` : 'no-store',
+    });
+    response.end(JSON.stringify(body));
+  };
+  // Other sites can't read the answer, but must not make us ask either. A
+  // plain GET carries no Origin, so this goes by what the browser adds.
+  const from = request.headers['sec-fetch-site'];
+  if (!fromOwnSite(request) || (from && from !== 'same-origin'))
+    return reply(403, { error: 'other site' });
+  if (request.method !== 'GET') return reply(405, { error: 'GET only' });
+  const url = new URL(request.url ?? '', 'http://sync').searchParams.get('url');
+  if (!url || url.length > 2048) return reply(400, { error: 'bad url' });
+  const preview = await previewOf(url);
+  if (preview) reply(200, preview, 24 * 60 * 60);
+  else reply(404, { error: 'no preview' });
+};
+
 const server = new Server({
   port: PORT,
   address: '0.0.0.0',
@@ -81,6 +110,10 @@ const server = new Server({
       response.writeHead(200, { 'Content-Type': 'text/plain' });
       response.end('ok');
       // A hook rejecting with an empty error stops the default handler.
+      throw null;
+    }
+    if (request.url?.startsWith('/preview?')) {
+      await answerPreview(request, response);
       throw null;
     }
   },

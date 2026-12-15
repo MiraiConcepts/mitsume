@@ -110,6 +110,14 @@ If `/sync/health` returns the app's HTML shell rather than `200` JSON, the
 server answers every unmatched path with `index.html`, so a mis-ordered block
 fails silently rather than 404ing.
 
+Link previews (`/sync/preview?url=…`) need no setup, but the `mitsume-sync`
+container has to reach the internet; without it links show as plain cards. It
+only ever asks public addresses, never the tailnet or the LAN:
+
+```sh
+curl -s 'https://<host>:<port>/sync/preview?url=https://example.com'   # {"title":"Example Domain",…}
+```
+
 Backup = your existing volume-snapshot routine should cover
 `MITSUME_SYNC_VOLUME` (one SQLite file) and `MITSUME_BLOBS_VOLUME` (flat files;
 restore = copy back). **These volumes are the only copy of your notes** — the
