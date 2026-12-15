@@ -42,6 +42,33 @@ describe('parseMarkdown', () => {
 });
 
 describe('parseInline', () => {
+  it('reads links, whatever their address holds', () => {
+    const url = 'https://a.com/my_long_name*x*';
+    expect(parseInline(`see ${url}`)).toEqual([
+      { text: 'see ' },
+      {
+        text: 'https://a.com/my_long_name*x',
+        link: 'https://a.com/my_long_name*x',
+      },
+      { text: '*' },
+    ]);
+    expect(parseInline('a_b www.c.com/d_e')).toEqual([
+      { text: 'a_b ' },
+      { text: 'www.c.com/d_e', link: 'https://www.c.com/d_e' },
+    ]);
+  });
+
+  it('keeps the emphasis around a link, and none inside code', () => {
+    expect(parseInline('**go [Here](https://a.com)** `https://b.com`')).toEqual(
+      [
+        { text: 'go ', bold: true },
+        { text: 'Here', bold: true, link: 'https://a.com' },
+        { text: ' ' },
+        { text: 'https://b.com', code: true },
+      ]
+    );
+  });
+
   it('splits bold, italic and code from plain text', () => {
     expect(parseInline('a **b** *c* `d` _e_')).toEqual([
       { text: 'a ' },

@@ -14,6 +14,8 @@ import { getBlob, markUploaded, pendingHashes } from './blob-cache';
 
 const backoff = new Map<string, { attempt: number; until: number }>();
 let draining = false;
+/** Asked to drain while draining: something new may be waiting. */
+let again = false;
 let started = false;
 
 const blobUrl = (hash: string): string | null => {
@@ -42,27 +44,36 @@ async function uploadOne(hash: string): Promise<boolean> {
 
 /** Push every pending blob to the server; safe to call at any time. */
 export async function drainUploads(): Promise<void> {
+  again = true;
   if (draining) return;
   draining = true;
   try {
-    for (const hash of await pendingHashes()) {
-      const state = backoff.get(hash);
-      if (state && Date.now() < state.until) continue;
-      try {
-        if (await uploadOne(hash)) {
-          await markUploaded(hash);
-          backoff.delete(hash);
-        }
-      } catch {
-        const attempt = (state?.attempt ?? 0) + 1;
-        backoff.set(hash, {
-          attempt,
-          until: Date.now() + backoffDelayMs(attempt),
-        });
-      }
+    // Photos pasted together arrive while the first is going up.
+    while (again) {
+      again = false;
+      await drainPending();
     }
   } finally {
     draining = false;
+  }
+}
+
+async function drainPending(): Promise<void> {
+  for (const hash of await pendingHashes()) {
+    const state = backoff.get(hash);
+    if (state && Date.now() < state.until) continue;
+    try {
+      if (await uploadOne(hash)) {
+        await markUploaded(hash);
+        backoff.delete(hash);
+      }
+    } catch {
+      const attempt = (state?.attempt ?? 0) + 1;
+      backoff.set(hash, {
+        attempt,
+        until: Date.now() + backoffDelayMs(attempt),
+      });
+    }
   }
 }
 

@@ -18,6 +18,12 @@ type Placed = {
   w: number;
   h: number;
   z: number;
+  /**
+   * Whether its chunk starts a section of the notes: true after a break you
+   * made, false for what just follows on. Absent on older ones (see
+   * sectionStarts in the store).
+   */
+  section?: boolean;
 };
 
 /**
@@ -37,6 +43,8 @@ export type ImageItem = Placed & {
   originalHash: string;
   originalMime: string;
   originalSize: number;
+  /** Taken out of the notes; it is only on the canvas. */
+  hidden?: boolean;
 };
 
 /** One text card — a chunk of the leaf's notes (its Y.Text, as a string). */

@@ -25,6 +25,14 @@ export async function deleteItemWithBlobs(
     await dropUnreferencedBlobs(store, [item.displayHash, item.originalHash]);
 }
 
+/** Delete every card of a leaf, and the bytes of its images. */
+export async function deleteCardsWithBlobs(
+  store: NotesStore,
+  leafId: string
+): Promise<void> {
+  await dropUnreferencedBlobs(store, store.deleteCards(leafId));
+}
+
 /**
  * Delete a whole leaf — notepad, canvas items and the bytes of every image
  * no other leaf still uses. Same blob rules as a single item.

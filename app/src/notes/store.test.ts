@@ -1,6 +1,6 @@
 import * as Y from 'yjs';
 
-import { ringSlots } from './canvas-math';
+import { CENTER_SLOT, ringSlots } from './canvas-math';
 import { createNotesStore } from './store';
 
 import type { ImageItem, IngestedImage, TextItem } from './types';
@@ -198,7 +198,7 @@ describe('createNotesStore', () => {
       const b = store.insertTextChunk(L, a, 'b');
       const c = store.insertTextChunk(L, a, 'c');
       expect(store.chunkOrder(L)).toEqual([a, c, b]);
-      const [first, second, third] = ringSlots(1);
+      const [first, second, third] = [CENTER_SLOT, ...ringSlots(1)];
       expect(store.getItem(L, a)).toMatchObject({
         kind: 'text',
         text: 'a',
@@ -237,47 +237,160 @@ describe('createNotesStore', () => {
       expect(store.getItem(L, b)).toBeUndefined();
     });
 
+    it('drops a chunk only when it is blank', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'one');
+      const blank = store.insertTextChunk(L, a, '');
+      store.dropBlankChunk(L, a);
+      store.dropBlankChunk(L, blank);
+      expect(store.chunkOrder(L)).toEqual([a]);
+    });
+
     it('does not merge into an image or past the top', () => {
       const store = setup();
-      const image = store.addImageChunk(L, null, ingested());
+      const [image] = store.addPhotos(L, null, [ingested()]);
       const text = store.insertTextChunk(L, image, 'under the image');
       expect(store.mergeChunkUp(L, text)).toBeNull();
       expect(store.mergeChunkUp(L, image)).toBeNull();
       expect(store.chunkOrder(L)).toEqual([image, text]);
     });
 
-    it('places an image pasted in the notes after its chunk', () => {
+    const rowsOf = (store: ReturnType<typeof setup>) =>
+      store
+        .noteRows(L)
+        .map(({ ids, starts }) => (starts ? ['---', ...ids] : ids));
+
+    it('puts photos under their note, then together in its gallery', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const [one] = store.addPhotos(L, a, [ingested()]);
+      const below = store.insertTextChunk(L, one, 'below');
+      const [two, three] = store.addPhotos(L, below, [ingested(), ingested()]);
+      const [four] = store.addPhotos(L, undefined, [ingested()]);
+      expect(rowsOf(store)).toEqual([[a], [one, two, three, four], [below]]);
+    });
+
+    it('starts another gallery after a break, above the line you are on', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const [one] = store.addPhotos(L, a, [ingested()]);
+      const b = store.insertTextChunk(L, one, '');
+      expect(store.typeChunk(L, b, '---\n')).toBe(b);
+      expect(rowsOf(store)).toEqual([[a], [one], ['---', b]]);
+      const undo = store.createUndoManager(L);
+      const [two] = store.addPhotos(L, b, [ingested()]);
+      const [three] = store.addPhotos(L, b, [ingested()]);
+      const [four] = store.addPhotos(L, a, [ingested()]);
+      expect(rowsOf(store)).toEqual([
+        [a],
+        [one, four],
+        ['---', two, three],
+        [b],
+      ]);
+      undo.undo();
+      expect(rowsOf(store)).toEqual([[a], [one], ['---', b]]);
+    });
+
+    it('breaks on a blank line without leaving blank notes behind', () => {
+      const store = setup();
+      const first = store.insertTextChunk(L, null, '');
+      expect(store.typeChunk(L, first, '---\n')).toBe(first);
+      expect(rowsOf(store)).toEqual([[first]]);
+      const blank = store.insertTextChunk(L, first, '');
+      store.typeChunk(L, blank, '---\n');
+      store.typeChunk(L, blank, '---\n');
+      expect(rowsOf(store)).toEqual([[first], ['---', blank]]);
+    });
+
+    it('keeps a break when what started its section goes', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const b = store.splitChunk(L, a, 'a', '');
+      const [photo] = store.addPhotos(L, b, [ingested()]);
+      store.setChunkText(L, b, 'b');
+      store.hideFromNotes(L, photo);
+      expect(rowsOf(store)).toEqual([[a], ['---', b]]);
+      store.showInNotes(L, photo);
+      expect(rowsOf(store)).toEqual([[a], ['---', photo], [b]]);
+      store.deleteItem(L, photo);
+      expect(rowsOf(store)).toEqual([[a], ['---', b]]);
+    });
+
+    it('takes a break away, also one of a photo not shown', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const b = store.splitChunk(L, a, 'a', '');
+      const [photo] = store.addPhotos(L, b, [ingested()]);
+      store.setChunkText(L, b, 'b');
+      store.hideFromNotes(L, photo);
+      store.removeBreak(L, b);
+      expect(rowsOf(store)).toEqual([[a], [b]]);
+    });
+
+    it('reads breaks into notes from before they were kept', () => {
+      const store = setup();
+      const ids = ['a', 'b', 'https://example.com', 'c'].map((text) =>
+        store.insertTextChunk(L, store.chunkOrder(L).at(-1) ?? null, text)
+      );
+      for (const id of ids) store.itemsMapFor(L).get(id)!.delete('section');
+      const [a, b, link, c] = ids;
+      expect(rowsOf(store)).toEqual([[a], ['---', b], ['---', link], [c]]);
+    });
+
+    it('adds photos pasted together in order, undone in one step', () => {
+      const store = setup();
+      const undo = store.createUndoManager(L);
+      const a = store.insertTextChunk(L, null, 'a');
+      const b = store.insertTextChunk(L, a, 'b');
+      const before = [a, b].map((id) => store.getItem(L, id));
+      const tall = { ...ingested(), displayW: 100, displayH: 300 };
+      const ids = store.addPhotos(L, a, [tall, ingested(), tall]);
+      expect(store.chunkOrder(L)).toEqual([a, ...ids, b]);
+      expect([a, b].map((id) => store.getItem(L, id))).toEqual(before);
+      undo.undo();
+      expect(store.chunkOrder(L)).toEqual([a, b]);
+    });
+
+    it('still adds photos whose note is gone, or with no notes at all', () => {
+      const store = setup();
+      const [first] = store.addPhotos(L, null, [ingested()]);
+      const [second] = store.addPhotos(L, 'gone', [ingested()]);
+      expect(rowsOf(store)).toEqual([[first, second]]);
+    });
+
+    it('gives a pasted link a chunk of its own in the section', () => {
+      const store = setup();
+      const url = 'https://example.com/';
+      const a = store.insertTextChunk(L, null, 'above\n\nbelow');
+      const undo = store.createUndoManager(L);
+      const { link, rest } = store.addLink(L, a, 6, url);
+      expect(rowsOf(store)).toEqual([[a], [link], [rest!]]);
+      expect([a, link, rest!].map((id) => textOf(store, id))).toEqual([
+        'above',
+        url,
+        'below',
+      ]);
+      undo.undo();
+      expect(rowsOf(store)).toEqual([[a]]);
+      expect(textOf(store, a)).toBe('above\n\nbelow');
+    });
+
+    it('turns a blank note into the link, and stacks links', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const b = store.splitChunk(L, a, 'a', '');
+      const one = store.addLink(L, b, 0, 'https://one.com');
+      expect(one).toEqual({ link: b, rest: null });
+      const two = store.addLink(L, b, 15, 'https://two.com');
+      expect(rowsOf(store)).toEqual([[a], ['---', b], [two.link]]);
+    });
+
+    it('merges text across a photo taken out of the notes', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'a');
       const b = store.insertTextChunk(L, a, 'b');
-      const image = store.addImageChunk(L, a, ingested());
-      expect(store.chunkOrder(L)).toEqual([a, image, b]);
-      const third = ringSlots(1)[2];
-      expect(store.getItem(L, image)).toMatchObject({
-        x: third.x,
-        y: third.y,
-        w: third.w,
-      });
-    });
-
-    it('undoes a tall image paste and the column it shoved in one step', () => {
-      const store = setup();
-      const undo = store.createUndoManager(L);
-      for (const text of ['a', 'b']) store.insertTextChunk(L, null, text);
-      const [, , right] = ringSlots(1);
-      const under = store.insertTextChunk(L, null, 'under');
-      store.updateItem(L, under, { y: right.y + right.h + 32, x: right.x });
-      undo.stopCapturing();
-      const image = store.addImageChunk(L, undefined, {
-        ...ingested(),
-        displayW: 100,
-        displayH: 200,
-      });
-      expect(store.getItem(L, image)).toMatchObject({ ...right, h: 384 });
-      expect(store.getItem(L, under)!.y).toBe(right.y + right.h + 32 + 192);
-      undo.undo();
-      expect(store.getItem(L, image)).toBeUndefined();
-      expect(store.getItem(L, under)!.y).toBe(right.y + right.h + 32);
+      store.hideFromNotes(L, store.addPhotos(L, a, [ingested()])[0]);
+      expect(store.mergeChunkUp(L, b)).toEqual({ id: a, caret: 1 });
     });
 
     it('adds a canvas paste at the end of the notes', () => {
@@ -298,6 +411,43 @@ describe('createNotesStore', () => {
       undo.undo();
       expect(store.chunkOrder(L)).toEqual([a, b, c]);
       expect(textOf(store, b)).toBe('b');
+    });
+
+    it('deletes one section but not its photos, or every card, and undoes', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const b = store.splitChunk(L, a, 'a', '');
+      const [photo] = store.addPhotos(L, b, [ingested()]);
+      store.setChunkText(L, b, 'b');
+      const c = store.splitChunk(L, b, 'b', 'c');
+      const before = rowsOf(store);
+      expect(before).toEqual([[a], ['---', photo], [b], ['---', c]]);
+      expect(store.sectionOf(L, a)).toEqual([a]);
+      expect(store.sectionOf(L, b)).toEqual([photo, b]);
+      expect(store.sectionOf(L, null)).toEqual([c]);
+
+      const undo = store.createUndoManager(L);
+      store.deleteNotes(L, store.sectionOf(L, b));
+      expect(rowsOf(store)).toEqual([[a], ['---', c]]);
+      expect(store.getItem(L, photo)).toBeDefined();
+      undo.undo();
+      expect(rowsOf(store)).toEqual(before);
+      expect(store.deleteCards(L)).toEqual(['display-hash', 'original-hash']);
+      expect(store.chunkOrder(L)).toEqual([]);
+      expect(store.sectionOf(L, null)).toEqual([]);
+      undo.undo();
+      expect(rowsOf(store)).toEqual(before);
+    });
+
+    it('reads the notes as one text, with their breaks', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const b = store.splitChunk(L, a, 'a', '');
+      store.addPhotos(L, b, [ingested()]);
+      store.setChunkText(L, b, 'b');
+      store.insertTextChunk(L, b, 'c');
+      expect(store.notesText(L)).toBe('a\n---\nb\nc');
+      expect(store.notesText(L, store.sectionOf(L, b))).toBe('b\nc');
     });
 
     it('keeps typing out of the canvas undo', () => {

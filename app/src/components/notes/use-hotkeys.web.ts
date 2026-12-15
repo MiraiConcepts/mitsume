@@ -1,19 +1,11 @@
 import { useEffect } from 'react';
 
+import { isEditable } from './is-editable';
+
 export type CanvasHotkeys = {
   onDelete: () => void;
   onUndo: () => void;
   onRedo: () => void;
-};
-
-const isEditable = (target: EventTarget | null): boolean => {
-  const el = target as HTMLElement | null;
-  return Boolean(
-    el &&
-    (el.tagName === 'INPUT' ||
-      el.tagName === 'TEXTAREA' ||
-      el.isContentEditable)
-  );
 };
 
 /**

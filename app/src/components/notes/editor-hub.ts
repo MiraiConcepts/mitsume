@@ -23,6 +23,9 @@ export type EditorHub = ReturnType<typeof createEditorHub>;
 export function createEditorHub() {
   const editors = new Map<TextInput, NoteEditor>();
   let active: TextInput | null = null;
+  // Where to begin when no note has the caret, and what to do once one has.
+  let start: (() => void) | null = null;
+  let waiting: (() => void) | null = null;
   const blurred = (field: TextInput) => {
     if (active === field) active = null;
   };
@@ -37,6 +40,22 @@ export function createEditorHub() {
     },
     focused: (field: TextInput) => {
       active = field;
+      const next = waiting;
+      waiting = null;
+      // Once the field knows where its caret is.
+      if (next) setTimeout(next, 50);
+    },
+    startWith: (focus: () => void) => {
+      start = focus;
+      return () => {
+        start = null;
+      };
+    },
+    /** Does something to the note you're in, or to the end of the notes. */
+    press: (action: () => void) => {
+      if (active) return action();
+      waiting = start && action;
+      start?.();
     },
     blurred,
     /** Whether a note is being typed in, so shortcuts have somewhere to go. */
@@ -53,8 +72,7 @@ export function createEditorHub() {
     insertBreak: () => {
       const editor = active && editors.get(active);
       if (!editor) return;
-      const next = breakAt(editor.text(), editor.selection());
-      if (next !== null) editor.change(next);
+      editor.change(breakAt(editor.text(), editor.selection()));
     },
   };
 }

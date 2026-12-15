@@ -19,15 +19,17 @@ import {
 
 import { ThemedView } from '@/components/themed-view';
 import {
+  FOCUS_ZOOM_MAX,
   HOME_ZOOM,
+  boundsOf,
   chooseFocusTarget,
   fitCamera,
   focusCamera,
+  inView,
   resizeRect,
   resizeRectFree,
   snap,
 } from '@/notes/canvas-math';
-import { deleteItemWithBlobs } from '@/notes/delete-item';
 import { toggleTask } from '@/notes/markdown';
 import { isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
@@ -35,9 +37,9 @@ import { loadPinned, savePinned } from '@/notes/viewport-memory';
 import { useTheme } from '@/hooks/use-theme';
 
 import { CanvasItem } from './canvas-item';
-import { CenterMark } from './center-mark';
 import { DotGrid } from './dot-grid';
 import { GhostRect } from './ghost-rect';
+import { HighlightRing } from './highlight-ring';
 import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
@@ -47,11 +49,8 @@ import { ZoomControl } from './zoom-control';
 
 import type { Corner, Rect, Size } from '@/notes/canvas-math';
 import type { NotesStore } from '@/notes/store';
-import type {
-  CanvasItem as CanvasItemData,
-  CanvasItems,
-  IngestedImage,
-} from '@/notes/types';
+import type { CanvasItem as CanvasItemData, CanvasItems } from '@/notes/types';
+import type { PlacePhotos } from './use-paste';
 import type { ViewStyle } from 'react-native';
 import type * as Y from 'yjs';
 
@@ -64,6 +63,10 @@ const PINCH_WHEEL_SENSITIVITY = 0.01;
  */
 const WHEEL_UNIT: Record<number, number> = { 0: 1, 1: 16 };
 const ZOOM_STEP = 1.25;
+/** How wide, in screen px, the camera makes a video that starts playing. */
+const VIDEO_WIDTH = 720;
+/** How long revealed photos stay ringed. */
+const HIGHLIGHT_MS = 1600;
 /** Distinguishes a drag from a click so taps can reach items/deselection. */
 const PAN_MIN_DISTANCE = 4;
 /** Release → snapped-grid ease. */
@@ -71,6 +74,12 @@ const SETTLE = { duration: 120, easing: Easing.out(Easing.cubic) };
 
 const webCursor = (cursor: string): ViewStyle | undefined =>
   Platform.OS === 'web' ? ({ cursor } as unknown as ViewStyle) : undefined;
+
+/**
+ * Photos to point out: `go` takes you to them; otherwise the camera stays
+ * where it is unless they are out of view.
+ */
+export type Reveal = { ids: string[]; go: boolean };
 
 /** An in-flight item drag/resize (ephemeral — committed to Yjs on drop). */
 type Interaction =
@@ -106,16 +115,41 @@ function commitRect(item: CanvasItemData, g: Interaction): Rect {
  * is no transformed container (Android would clip its children's touch
  * targets). Items free-follow the pointer mid-gesture, preview their snapped
  * landing spot as a ghost, and ease into the committed grid rect on release.
- * Mount with key={canvasId} — a fresh instance per canvas.
+ * Mounted afresh per canvas (see OpenLeaf's key).
  */
 export function CanvasView({
   canvasId,
   store,
+  undoManager,
+  selectedId,
+  allSelected,
+  onSelect,
+  onDelete,
+  photosAfter,
+  reveal,
+  onRevealed,
+  onShowInNotes,
   autoFit = true,
   onSpotlight,
 }: {
   canvasId: string;
   store: NotesStore;
+  /** Scoped to this canvas; the same one for as long as it's mounted. */
+  undoManager: Y.UndoManager;
+  /** The selected card, shared with the notes. */
+  selectedId: string | null;
+  /** Every card is. */
+  allSelected: boolean;
+  /** Must be referentially stable (the gesture handlers hold on to it). */
+  onSelect: (id: string | null) => void;
+  onDelete: (id: string) => void;
+  /** Places photos pasted while a card is being edited. */
+  photosAfter: (id: string) => PlacePhotos;
+  /** Photos to point out; `onRevealed` once that's done. */
+  reveal: Reveal | null;
+  onRevealed: () => void;
+  /** Puts a photo taken out of the notes back in them. */
+  onShowInNotes: (id: string) => void;
   /** A card was double-clicked: show its note in the notes too. */
   onSpotlight?: (id: string) => void;
   /**
@@ -132,7 +166,6 @@ export function CanvasView({
   const [pinned, setPinnedState] = useState(() => loadPinned(canvasId));
   const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
   const [panning, setPanning] = useState(false);
-  const [selectedId, setSelectedIdState] = useState<string | null>(null);
   // The text card being edited on the canvas (double-click; blur or Esc ends).
   const [editingId, setEditingId] = useState<string | null>(null);
   const [interaction, setInteractionState] = useState<Interaction | null>(null);
@@ -162,12 +195,6 @@ export function CanvasView({
   };
   const settleRef = useRef(settle);
 
-  // Undo/redo scoped to this canvas; one manager per mount (key=canvasId).
-  const [undoManager] = useState<Y.UndoManager>(() =>
-    store.createUndoManager(canvasId)
-  );
-  useEffect(() => () => undoManager.destroy(), [undoManager]);
-
   // Current values for the stable gesture handlers; synced every render.
   // selectedId/interaction are also written SYNCHRONOUSLY by the handlers so
   // a begin→change sequence within one frame never reads stale values.
@@ -175,6 +202,7 @@ export function CanvasView({
   useEffect(() => {
     live.current.items = items;
     live.current.viewport = viewport;
+    live.current.selectedId = selectedId;
   });
 
   // Stable handler set shared by items and chrome (identity never changes).
@@ -188,7 +216,7 @@ export function CanvasView({
     const s = settleRef.current;
     const setSelected = (id: string | null) => {
       live.current.selectedId = id;
-      setSelectedIdState(id);
+      onSelect(id);
     };
     const setInteraction = (next: Interaction | null) => {
       live.current.interaction = next;
@@ -280,7 +308,7 @@ export function CanvasView({
         if (live.current.interaction) setInteraction(null);
       },
     };
-  }, [undoManager, store, canvasId, zoom]);
+  }, [undoManager, store, canvasId, zoom, onSelect]);
 
   // Scrolling pans and modifiers zoom — the Figma/Miro convention, so a
   // trackpad's two-finger scroll moves the board (macOS adds the momentum).
@@ -353,23 +381,18 @@ export function CanvasView({
     return Gesture.Simultaneous(pan, pinch, deselect);
   }, [api, handlers]);
 
-  // Pasted images take ring slots like any card, and their chunks go at
-  // the end of the notes; the last one pasted ends up selected.
-  const onIngested = useCallback(
-    (image: IngestedImage) => {
-      undoManager.stopCapturing();
-      handlers.select(store.addImageChunk(canvasId, undefined, image));
-    },
-    [undoManager, store, canvasId, handlers]
+  // Pasted while editing a card: they go after its note.
+  usePasteImages(
+    useCallback(
+      () => (editingId ? photosAfter(editingId) : null),
+      [editingId, photosAfter]
+    ),
+    'text'
   );
-  usePasteImages(onIngested);
 
   useCanvasHotkeys({
     onDelete: () => {
-      if (!selectedId) return;
-      undoManager.stopCapturing();
-      void deleteItemWithBlobs(store, canvasId, selectedId);
-      handlers.select(null);
+      if (selectedId) onDelete(selectedId);
     },
     onUndo: () => undoManager.undo(),
     onRedo: () => undoManager.redo(),
@@ -393,6 +416,37 @@ export function CanvasView({
     api.fitTo(fitCamera(viewport, Object.values(items)), fitted.current);
     fitted.current = true;
   }, [autoFit, pinned, viewport, items, api]);
+  // Points out photos, once they and the canvas are there to be seen.
+  const opened = useRef(false);
+  const seen = useRef<Reveal | null>(null);
+  useEffect(() => {
+    if (viewport.w <= 0 || viewport.h <= 0) return;
+    const opening = !opened.current;
+    opened.current = true;
+    if (!reveal || seen.current === reveal) return;
+    const frame = boundsOf(reveal.ids.map((id) => items[id]).filter(Boolean));
+    if (!frame) return;
+    seen.current = reveal;
+    const now = api.snapshot();
+    // The auto-fit brings them into view by itself.
+    const fits = autoFit && !live.current.pinned;
+    if (reveal.go || (!fits && !inView(now, viewport, frame))) {
+      handlers.pin();
+      const camera = focusCamera(
+        viewport,
+        frame,
+        reveal.go ? FOCUS_ZOOM_MAX : now.zoom
+      );
+      if (opening) api.fitTo(camera, false);
+      else api.flyTo(camera);
+    }
+  }, [reveal, items, viewport, autoFit, api, handlers]);
+  useEffect(() => {
+    if (!reveal) return;
+    const timer = setTimeout(onRevealed, HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [reveal, onRevealed]);
+
   const fitOnce = () =>
     api.fitTo(fitCamera(viewport, Object.values(items)), true);
 
@@ -409,6 +463,17 @@ export function CanvasView({
       handlers.select(id);
       if (isTextItem(item)) setEditingId(id);
       spotlight.current?.(id);
+    },
+    [api, handlers]
+  );
+  // A video starts playing: come close enough to watch it.
+  const playItem = useCallback(
+    (id: string) => {
+      const item = live.current.items[id];
+      if (!item) return;
+      handlers.pin();
+      api.flyTo(focusCamera(live.current.viewport, item, VIDEO_WIDTH / item.w));
+      handlers.select(id);
     },
     [api, handlers]
   );
@@ -448,7 +513,10 @@ export function CanvasView({
   );
 
   const fitHeight = useCallback(
-    (id: string, h: number) => store.setCardHeight(canvasId, id, h),
+    (id: string, h: number, w?: number) =>
+      w === undefined
+        ? store.setCardHeight(canvasId, id, h)
+        : store.setCardSize(canvasId, id, { w, h }),
     [store, canvasId]
   );
 
@@ -489,7 +557,6 @@ export function CanvasView({
         <GestureDetector gesture={backgroundGesture}>
           <View style={styles.surface} collapsable={false} />
         </GestureDetector>
-        <CenterMark tx={tx} ty={ty} zoom={zoom} />
         {sorted.map((item) => (
           <CanvasItem
             key={item.id}
@@ -520,8 +587,21 @@ export function CanvasView({
             onEdit={editItem}
             onEditEnd={endEdit}
             onToggle={toggleItem}
+            onPlay={playItem}
           />
         ))}
+        {(allSelected ? Object.keys(items) : reveal?.ids)?.map((id) =>
+          // The selection already has a border of its own.
+          items[id] && id !== selectedId ? (
+            <HighlightRing
+              key={id}
+              rect={items[id]}
+              tx={tx}
+              ty={ty}
+              zoom={zoom}
+            />
+          ) : null
+        )}
         {ghost && (
           <GhostRect
             rect={ghost}
@@ -543,6 +623,14 @@ export function CanvasView({
             onResizeBy={handlers.resizeBy}
             onEnd={handlers.end}
             onCancel={handlers.cancel}
+            action={
+              selectedItem && !isTextItem(selectedItem) && selectedItem.hidden
+                ? {
+                    label: 'Show in notes',
+                    onPress: () => onShowInNotes(selectedItem.id),
+                  }
+                : undefined
+            }
           />
         )}
         <ZoomControl

@@ -1,6 +1,10 @@
+/* eslint-disable react-hooks/refs --
+ * As in canvas-view: the gesture's callbacks note in a ref whether it became
+ * a drag. They run on events, not in render, which the rule can't see.
+ */
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useRef } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -9,12 +13,15 @@ import { Fonts, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 import { GRID } from '@/notes/canvas-math';
+import { soleLink, videoOf } from '@/notes/links';
 import { isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 
 import { CardMarkdown } from './card-markdown';
 import { setCaret } from './field-caret';
+import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
+import { VideoCard, videoSize } from './video-card';
 
 import type { Rect } from '@/notes/canvas-math';
 import type { CanvasItem as CanvasItemData } from '@/notes/types';
@@ -58,6 +65,7 @@ export function CanvasItem({
   onEdit,
   onEditEnd,
   onToggle,
+  onPlay,
 }: {
   item: CanvasItemData;
   rect: Rect;
@@ -70,8 +78,8 @@ export function CanvasItem({
   onMoveBy: (changeX: number, changeY: number) => void;
   onEnd: () => void;
   onCancel: () => void;
-  /** A text card needs this height for its text (absent mid-gesture). */
-  onFitHeight?: (id: string, height: number) => void;
+  /** A card needs this height, and width if given (absent mid-gesture). */
+  onFitHeight?: (id: string, height: number, width?: number) => void;
   onDoubleTap: (id: string) => void;
   /** A text card being edited on the canvas. */
   editing?: boolean;
@@ -79,15 +87,34 @@ export function CanvasItem({
   onEditEnd: (id: string) => void;
   /** A task box on a text card's `line` was tapped. */
   onToggle: (id: string, line: number) => void;
+  /** The video on this card starts playing. */
+  onPlay: (id: string) => void;
 }) {
+  // A drag that starts and ends on a link is still a click to the browser.
+  const dragged = useRef(false);
+  const open = useCallback((url: string) => {
+    if (!dragged.current) void Linking.openURL(url);
+  }, []);
+  const play = useCallback(() => onPlay(item.id), [onPlay, item.id]);
+  const fit = useMemo(
+    () =>
+      onFitHeight && ((h: number, w?: number) => onFitHeight(item.id, h, w)),
+    [onFitHeight, item.id]
+  );
   const gesture = useMemo(() => {
     // Off while editing, so dragging selects text instead of moving the card.
     const move = Gesture.Pan()
       .enabled(!editing)
       .minDistance(DRAG_MIN_DISTANCE)
       .runOnJS(true)
-      .onBegin(() => onBegin(item.id))
-      .onChange((e) => onMoveBy(e.changeX, e.changeY))
+      .onBegin(() => {
+        dragged.current = false;
+        onBegin(item.id);
+      })
+      .onChange((e) => {
+        dragged.current = true;
+        onMoveBy(e.changeX, e.changeY);
+      })
       .onEnd(onEnd)
       .onFinalize(onCancel);
     const doubleTap = Gesture.Tap()
@@ -134,10 +161,12 @@ export function CanvasItem({
             width={item.w}
             height={item.h}
             editing={editing}
-            onFit={onFitHeight && ((h) => onFitHeight(item.id, h))}
+            onFit={fit}
             onEdit={(text) => onEdit(item.id, text)}
             onEditEnd={() => onEditEnd(item.id)}
             onToggle={(line) => onToggle(item.id, line)}
+            onPlay={play}
+            onOpen={open}
           />
         ) : (
           <ImageCard hash={item.displayHash} />
@@ -165,16 +194,17 @@ const DARK_CARD_BORDER = 'rgba(255,255,255,0.08)';
 
 /**
  * The height a text card needs for text `textHeight` tall: never less than
- * square, and on the grid when taller.
+ * `least`, and on the grid when taller.
  */
-const fitHeight = (width: number, textHeight: number): number =>
+const fitHeight = (least: number, textHeight: number): number =>
   Math.max(
-    width,
+    least,
     Math.ceil((textHeight + 2 * (CARD_PADDING + CARD_BORDER)) / GRID) * GRID
   );
 
 /**
- * A text chunk's card: its note formatted as Markdown, all of it. The text
+ * A text chunk's card: its note formatted as Markdown, all of it (or, when
+ * it is only a link, a card for what that leads to). The text
  * is measured as laid out, and `onFit` hears the card height it needs
  * whenever that differs from the card's own (absent mid-gesture). While
  * `editing` it is a text box over the raw note instead, still measured (by
@@ -189,22 +219,30 @@ function TextCard({
   onEdit,
   onEditEnd,
   onToggle,
+  onPlay,
+  onOpen,
 }: {
   text: string;
   width: number;
   height: number;
   editing: boolean;
-  onFit?: (height: number) => void;
+  onFit?: (height: number, width?: number) => void;
   onEdit: (text: string) => void;
   onEditEnd: () => void;
   onToggle: (line: number) => void;
+  onPlay: () => void;
+  onOpen: (url: string) => void;
 }) {
+  const link = useMemo(() => soleLink(text), [text]);
+  const video = useMemo(() => link && videoOf(link), [link]);
   const theme = useTheme();
   // In dark mode the element surface is black, a hole in the canvas; cards
   // sit a step above it instead, as they do in light mode.
   const dark = useColorScheme() === 'dark';
   const measure = (e: { nativeEvent: { layout: { height: number } } }) => {
-    const needed = fitHeight(width, e.nativeEvent.layout.height);
+    // Square at least; a video's card keeps its shape while you edit the link.
+    const least = video ? videoSize(width).h : width;
+    const needed = fitHeight(least, e.nativeEvent.layout.height);
     if (onFit && needed !== height) onFit(needed);
   };
   return (
@@ -212,6 +250,7 @@ function TextCard({
       type={dark ? 'backgroundSelected' : 'backgroundElement'}
       style={[
         styles.textCard,
+        !editing && link && styles.linkCard,
         { borderColor: dark ? DARK_CARD_BORDER : theme.backgroundSelected },
       ]}
     >
@@ -232,6 +271,25 @@ function TextCard({
             onEditEnd={onEditEnd}
           />
         </>
+      ) : video ? (
+        <VideoCard
+          // Another link is another video: not the old one's player.
+          key={video.id}
+          video={video}
+          width={width}
+          height={height}
+          onFit={onFit}
+          onPlay={onPlay}
+          onOpen={onOpen}
+        />
+      ) : link ? (
+        <LinkCard
+          url={link}
+          width={width}
+          height={height}
+          onFit={onFit}
+          onOpen={onOpen}
+        />
       ) : (
         <View onLayout={measure}>
           <CardMarkdown
@@ -239,6 +297,7 @@ function TextCard({
             fontSize={FONT_SIZE}
             lineHeight={FONT_SIZE * LINE_HEIGHT}
             onToggle={onToggle}
+            onOpen={onOpen}
           />
         </View>
       )}
@@ -318,6 +377,10 @@ const styles = StyleSheet.create({
     // starts a text selection.
     pointerEvents: 'box-none',
     ...noSelect,
+  },
+  linkCard: {
+    padding: 0,
+    borderWidth: 0,
   },
   text: {
     fontFamily: Fonts.sans,

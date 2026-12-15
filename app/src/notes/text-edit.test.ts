@@ -159,9 +159,9 @@ describe('breakAt', () => {
     expect(brk('|one')).toBe('---\none');
   });
 
-  it('does nothing in a blank note', () => {
-    expect(brk('|')).toBeNull();
-    expect(brk(' \n|')).toBeNull();
+  it('is all there is in a blank note', () => {
+    expect(brk('|')).toBe('---\n');
+    expect(brk('\n|')).toBe('---\n');
   });
 });
 

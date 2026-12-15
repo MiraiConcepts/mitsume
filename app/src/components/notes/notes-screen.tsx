@@ -14,8 +14,8 @@ import {
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { ToastHost } from '@/components/toast-host';
 import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
 import { requestDurableStorage } from '@/notes/blob-cache';
 import { deleteLeafWithBlobs } from '@/notes/delete-item';
 import { openNotes } from '@/notes/doc';
@@ -29,15 +29,12 @@ import {
   saveLeafView,
 } from '@/notes/viewport-memory';
 
-import { CanvasView } from './canvas-view';
 import { DeleteLeafDialog } from './delete-leaf-dialog';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
-import { LeafBar } from './leaf-bar';
-import { Notepad } from './notepad';
+import { LeafBar, RAIL_WIDTH } from './leaf-bar';
+import { OpenLeaf } from './open-leaf';
 import { ShortcutBar } from './shortcut-bar';
-
-import type { Spotlight } from './notepad';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
@@ -48,6 +45,8 @@ import type { LeafView } from '@/notes/viewport-memory';
  * Tap the open leaf in the rail to flip; each leaf remembers its own.
  */
 const SPLIT_MIN_WIDTH = 768;
+/** Toasts sit just above the canvas's zoom control. */
+const TOAST_BOTTOM = 52;
 
 /**
  * The whole app: opens the doc (local cache + sync), seeds the first leaf,
@@ -96,7 +95,6 @@ export function NotesScreen() {
 
 function NotesReady({ handle }: { handle: NotesHandle }) {
   const { store } = handle;
-  const theme = useTheme();
   const insets = useSafeAreaInsets();
   // Everything above the shortcut bar is clear of the bottom edge already.
   const aboveBar = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
@@ -124,12 +122,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const activeId =
     leaves.find((leaf) => leaf.id === chosenId)?.id ?? leaves[0]?.id;
   const [pickerOpen, setPickerOpen] = useState(false);
-  // The note whose card was last double-clicked; `at` makes a repeat count.
-  const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
-  const spotlightNote = useCallback(
-    (id: string) => setSpotlight({ id, at: Date.now() }),
-    []
-  );
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Loaded lazily per leaf; the state only exists to re-render on a flip.
@@ -211,35 +203,23 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                 onDelete={askDelete}
                 onMove={moveLeaf}
               />
-              {showNotes && (
-                <View style={styles.notepad}>
-                  <Notepad
-                    key={activeId}
-                    leafId={activeId}
-                    store={store}
-                    spotlight={spotlight}
-                  />
-                </View>
-              )}
-              {showNotes && showCanvas && (
-                <View
-                  style={[
-                    styles.divider,
-                    { backgroundColor: theme.backgroundSelected },
-                  ]}
-                />
-              )}
-              {showCanvas && (
-                <View style={styles.canvas}>
-                  <CanvasView
-                    key={activeId}
-                    canvasId={activeId}
-                    store={store}
-                    autoFit={!narrow}
-                    onSpotlight={spotlightNote}
-                  />
-                </View>
-              )}
+              <OpenLeaf
+                key={activeId}
+                leafId={activeId}
+                store={store}
+                showNotes={showNotes}
+                showCanvas={showCanvas}
+                autoFit={!narrow}
+                onView={showView}
+              />
+              <ToastHost
+                // Over the notes alone it would cover the latest ones, which
+                // are at the bottom; the top is the free end.
+                {...(showCanvas
+                  ? { bottom: TOAST_BOTTOM }
+                  : { top: Spacing.three + insets.top, left: RAIL_WIDTH })}
+                right={Spacing.three + insets.right}
+              />
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
@@ -266,15 +246,6 @@ const styles = StyleSheet.create({
   leaf: {
     flex: 1,
     flexDirection: 'row',
-  },
-  notepad: {
-    flex: 4,
-  },
-  divider: {
-    width: StyleSheet.hairlineWidth,
-  },
-  canvas: {
-    flex: 6,
   },
   loading: {
     flex: 1,

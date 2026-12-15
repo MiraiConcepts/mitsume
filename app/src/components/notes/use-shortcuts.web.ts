@@ -1,4 +1,7 @@
 import { useEffect } from 'react';
+import { Linking } from 'react-native';
+
+import { linkAt } from '@/notes/links';
 
 import type { EditorHub } from './editor-hub';
 
@@ -20,6 +23,7 @@ export const SHORTCUT_LABELS = isTouch
  * mod+K and mod+Enter while typing in a note. Caught on the way down, so the
  * field never sees the key, nor does the browser (mod+K is its search). Ctrl
  * is left alone on a Mac, where ctrl+K deletes to the end of the line.
+ * mod+click on a link in a note opens it; a plain click places the caret.
  */
 export function useShortcuts(hub: EditorHub): void {
   useEffect(() => {
@@ -38,7 +42,19 @@ export function useShortcuts(hub: EditorHub): void {
       // Holding the keys down is still one press.
       if (!e.repeat) run();
     };
+    const onClick = (e: MouseEvent) => {
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      if (!mod || !hub.typing() || !(e.target instanceof HTMLTextAreaElement))
+        return;
+      // The click has put the caret where it landed.
+      const url = linkAt(e.target.value, e.target.selectionStart);
+      if (url) void Linking.openURL(url);
+    };
     document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
+    document.addEventListener('click', onClick);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('click', onClick);
+    };
   }, [hub]);
 }

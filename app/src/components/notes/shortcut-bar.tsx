@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BreakIcon, CheckboxIcon } from '@/components/icons';
@@ -16,7 +16,8 @@ import type { ReactNode } from 'react';
 
 /**
  * The legend across the foot of the window: what you can do to the note
- * you're typing in, and the keys for it. Nothing here is pressable.
+ * you're typing in, and the keys for it. Pressing one does it too, as a phone
+ * has no such keys.
  */
 export function ShortcutBar({ hub }: { hub: EditorHub }) {
   const theme = useTheme();
@@ -45,10 +46,18 @@ export function ShortcutBar({ hub }: { hub: EditorHub }) {
         },
       ]}
     >
-      <Entry label="Checkbox" keys={SHORTCUT_LABELS.box}>
+      <Entry
+        label="Checkbox"
+        keys={SHORTCUT_LABELS.box}
+        onPress={() => hub.press(hub.toggleBox)}
+      >
         <CheckboxIcon size={20} color={theme.textSecondary} />
       </Entry>
-      <Entry label="New card" keys={SHORTCUT_LABELS.break}>
+      <Entry
+        label="New card"
+        keys={SHORTCUT_LABELS.break}
+        onPress={() => hub.press(hub.insertBreak)}
+      >
         <BreakIcon size={20} color={theme.textSecondary} />
       </Entry>
       <View style={styles.space} />
@@ -60,14 +69,24 @@ export function ShortcutBar({ hub }: { hub: EditorHub }) {
 function Entry({
   label,
   keys,
+  onPress,
   children,
 }: {
   label: string;
   keys: string;
+  onPress: () => void;
   children: ReactNode;
 }) {
   return (
-    <View style={styles.entry}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      focusable={false}
+      hitSlop={Spacing.two}
+      {...keepFocus}
+      style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
+    >
       {children}
       <ThemedText type="small" themeColor="textSecondary">
         {label}
@@ -75,9 +94,16 @@ function Entry({
       <ThemedView type="backgroundSelected" style={styles.keys}>
         <ThemedText type="small">{keys}</ThemedText>
       </ThemedView>
-    </View>
+    </Pressable>
   );
 }
+
+/** On web a press takes the caret out of the note, unless it's told not to. */
+const keepFocus = Platform.select({
+  web: {
+    onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(),
+  },
+});
 
 const styles = StyleSheet.create({
   bar: {
@@ -86,6 +112,9 @@ const styles = StyleSheet.create({
     gap: Spacing.four,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: Spacing.two,
+  },
+  pressed: {
+    opacity: 0.5,
   },
   entry: {
     flexDirection: 'row',

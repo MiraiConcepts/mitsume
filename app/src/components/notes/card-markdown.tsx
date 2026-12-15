@@ -15,18 +15,21 @@ const HEADING_SCALE = { 1: 1.5, 2: 1.3, 3: 1.15 } as const;
  * A text card's note, formatted: headings, task boxes, bullet and numbered
  * lists, bold / italic / code. Every line keeps its own row, so the card is
  * as tall as the note has lines and a blank line still reads as a gap.
- * Tapping a task box calls `onToggle` with that line.
+ * Tapping a task box calls `onToggle` with that line, and a link `onOpen`
+ * with its address.
  */
 export function CardMarkdown({
   text,
   fontSize,
   lineHeight,
   onToggle,
+  onOpen,
 }: {
   text: string;
   fontSize: number;
   lineHeight: number;
   onToggle?: (line: number) => void;
+  onOpen?: (url: string) => void;
 }) {
   const theme = useTheme();
   const blocks = useMemo(() => parseMarkdown(text), [text]);
@@ -49,10 +52,15 @@ export function CardMarkdown({
     inline.map((span, i) => (
       <Text
         key={i}
+        {...(span.link !== undefined && {
+          role: 'link' as const,
+          onPress: () => onOpen?.(span.link!),
+        })}
         style={[
           span.bold && styles.bold,
           span.italic && styles.italic,
           span.code && codeStyle,
+          span.link !== undefined && [{ color: theme.link }, styles.link],
         ]}
       >
         {span.text}
@@ -200,6 +208,10 @@ const styles = StyleSheet.create({
   },
   italic: {
     fontStyle: 'italic',
+  },
+  link: {
+    textDecorationLine: 'underline',
+    ...(webPointer as TextStyle),
   },
   boxSlot: {
     justifyContent: 'center',

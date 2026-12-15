@@ -1,4 +1,6 @@
 import {
+  boundsOf,
+  inView,
   CENTER_SLOT,
   DECAY_DECELERATION,
   FIT_MARGIN,
@@ -9,16 +11,18 @@ import {
   ZOOM_MIN,
   chooseFocusTarget,
   clampZoom,
+  enlargeCard,
   fitCamera,
   focusCamera,
   FOCUS_ZOOM_MAX,
   growCard,
-  placeImage,
   placeInRings,
+  placePhotos,
   projectDecay,
   resizeRect,
   resizeRectFree,
   ringSlots,
+  WIDE,
   screenToWorld,
   snap,
   snapSize,
@@ -288,9 +292,9 @@ describe('ringSlots', () => {
 });
 
 describe('placeInRings', () => {
-  const [first, second, third] = ringSlots(1);
+  const [first, second, third, fourth] = [CENTER_SLOT, ...ringSlots(1)];
 
-  it('fills the first ring in order', () => {
+  it('fills the centre, then the first ring in order', () => {
     expect(placeInRings([])).toEqual(first);
     expect(placeInRings([first])).toEqual(second);
     expect(placeInRings([first, second])).toEqual(third);
@@ -302,12 +306,14 @@ describe('placeInRings', () => {
   });
 
   it('skips a slot any card overlaps, even partly', () => {
-    const nudged = { ...first, x: first.x + 2 * GRID };
-    expect(placeInRings([nudged])).toEqual(third);
+    const nudged = { ...second, x: second.x + 2 * GRID };
+    expect(placeInRings([first, nudged])).toEqual(fourth);
   });
 
   it('moves out to the next ring once one is full', () => {
-    expect(placeInRings(ringSlots(1))).toEqual(ringSlots(2)[0]);
+    expect(placeInRings([CENTER_SLOT, ...ringSlots(1)])).toEqual(
+      ringSlots(2)[0]
+    );
   });
 });
 
@@ -406,28 +412,94 @@ describe('growCard', () => {
   });
 });
 
-describe('placeImage', () => {
-  const [first, second] = ringSlots(1);
+describe('placePhotos', () => {
+  const square = { w: 100, h: 100 };
+  const hits = (a: Rect, b: Rect) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-  it('takes the next free slot, one slot wide at its own aspect', () => {
-    const { rect, moves } = placeImage({ w: 400, h: 200 }, [
-      { id: 'a', rect: first },
-    ]);
-    expect(rect).toEqual({ ...second, h: second.w / 2 });
-    expect(moves).toEqual([]);
+  it('puts a first photo in the middle, one slot wide at its own aspect', () => {
+    const [rect] = placePhotos([{ w: 400, h: 200 }], null, []);
+    expect(rect).toMatchObject({ x: CENTER_SLOT.x, w: 192, h: 96 });
+    expect(Math.abs(rect.y + rect.h / 2)).toBeLessThanOrEqual(GRID / 2);
   });
 
-  it('shoves its column when taller than square', () => {
-    const [, , right] = ringSlots(1);
-    const under = { ...right, y: right.y + right.h + GRID };
-    const taken = ringSlots(1)
-      .slice(0, 2)
-      .map((rect, i) => ({ id: `t${i}`, rect }));
-    const { rect, moves } = placeImage({ w: 100, h: 200 }, [
-      ...taken,
-      { id: 'under', rect: under },
+  it('lands right by its anchor, without covering anything', () => {
+    const others = [CENTER_SLOT, ringSlots(1)[0], ringSlots(1)[2]];
+    const [rect] = placePhotos([{ w: 100, h: 250 }], CENTER_SLOT, others);
+    for (const other of others) expect(hits(rect, other)).toBe(false);
+    expect(Math.abs(rect.x - CENTER_SLOT.x)).toBeLessThanOrEqual(224);
+    expect(Math.abs(rect.y - CENTER_SLOT.y)).toBeLessThanOrEqual(512);
+  });
+
+  it('lines its top up with the anchor when there is room beside it', () => {
+    const [rect] = placePhotos([{ w: 100, h: 250 }], CENTER_SLOT, [
+      CENTER_SLOT,
     ]);
-    expect(rect).toEqual({ ...right, h: right.w * 2 });
-    expect(moves).toContainEqual({ id: 'under', y: under.y + right.w });
+    expect(rect.y).toBe(CENTER_SLOT.y);
+    expect(Math.abs(rect.x - CENTER_SLOT.x)).toBe(224);
+  });
+
+  it('keeps photos pasted together in one block, none overlapping', () => {
+    const sizes = [square, { w: 100, h: 300 }, square, square, square, square];
+    const rects = placePhotos(sizes, CENTER_SLOT, [CENTER_SLOT]);
+    expect(rects).toHaveLength(6);
+    rects.forEach((a, i) => {
+      expect(a.h).toBe(Math.round((192 * sizes[i].h) / sizes[i].w));
+      expect(hits(a, CENTER_SLOT)).toBe(false);
+      rects.slice(i + 1).forEach((b) => expect(hits(a, b)).toBe(false));
+    });
+    expect(boundsOf(rects)!.w).toBe(3 * 192 + 2 * GRID);
+  });
+
+  it('finds room past a crowd', () => {
+    const crowd = [0, 1, 2, 3, 4, 5].flatMap(ringSlots);
+    const [rect] = placePhotos([square], CENTER_SLOT, crowd);
+    for (const other of crowd) expect(hits(rect, other)).toBe(false);
+  });
+});
+
+describe('inView', () => {
+  const viewport = { w: 800, h: 600 };
+  it('is all of the rect or nothing', () => {
+    const camera = { x: 400, y: 300, zoom: 0.5 };
+    expect(inView(camera, viewport, CENTER_SLOT)).toBe(true);
+    expect(inView(camera, viewport, { ...CENTER_SLOT, x: 700 })).toBe(false);
+    expect(inView(camera, viewport, { ...CENTER_SLOT, y: -650 })).toBe(false);
+  });
+});
+
+describe('enlargeCard', () => {
+  const size = { w: WIDE, h: 274 };
+  const [centre, top, , right] = [CENTER_SLOT, ...ringSlots(1)];
+  const hits = (a: Rect, b: Rect) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  it('stays put when there is room to the right', () => {
+    expect(enlargeCard(centre, size, [])).toEqual({
+      x: centre.x,
+      y: centre.y,
+      ...size,
+    });
+  });
+
+  it('grows left when the right is taken', () => {
+    const rect = enlargeCard(centre, size, [right]);
+    expect(rect.x + rect.w).toBe(centre.x + centre.w);
+    expect(rect.y).toBe(centre.y);
+  });
+
+  it('grows up from above another card', () => {
+    const rect = enlargeCard(top, size, [centre]);
+    expect(rect.x).toBe(top.x);
+    expect(rect.y + rect.h).toBeLessThanOrEqual(top.y + top.h);
+    expect(hits(rect, centre)).toBe(false);
+  });
+
+  it('moves out of a crowd rather than cover a card', () => {
+    const others = [...ringSlots(1), ...ringSlots(2)];
+    const rect = enlargeCard(centre, size, others);
+    expect(others.some((other) => hits(rect, other))).toBe(false);
+    expect(snap(rect.x)).toBe(rect.x);
+    expect(snap(rect.y)).toBe(rect.y);
   });
 });

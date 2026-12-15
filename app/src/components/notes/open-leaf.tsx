@@ -1,0 +1,414 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { deleteCardsWithBlobs, deleteItemWithBlobs } from '@/notes/delete-item';
+import { copyImage } from '@/notes/copy-image';
+import { isTextItem } from '@/notes/types';
+import { copyText } from '@/utils/copy-text';
+import { showToast } from '@/utils/toast';
+
+import { CanvasView } from './canvas-view';
+import { Notepad } from './notepad';
+import { useCopyCard } from './use-copy-card';
+import { NOTES_ID, useSelectAll } from './use-select-all';
+import { usePasteImages } from './use-paste';
+import { useUndoLast } from './use-undo-last';
+
+import type { Reveal } from './canvas-view';
+import type { Spotlight } from './notepad';
+import type { PlacePhotos } from './use-paste';
+import type { Half } from './use-select-all';
+import type { Toast } from '@/utils/toast';
+
+import type { NotesStore } from '@/notes/store';
+import type * as Y from 'yjs';
+
+/**
+ * The selected card, shared by both halves, and the half it was selected in:
+ * that one's keys apply (the arrows walk the notes, say).
+ */
+type Selection = {
+  id: string;
+  in: 'notes' | 'canvas';
+};
+
+/**
+ * An open leaf: its notes, its canvas or both, and what the two share — the
+ * selection, adding photos, deleting a card, and undoing those. Mount with
+ * key={leafId} — a fresh instance per leaf.
+ */
+export function OpenLeaf({
+  leafId,
+  store,
+  showNotes,
+  showCanvas,
+  autoFit,
+  onView,
+}: {
+  leafId: string;
+  store: NotesStore;
+  showNotes: boolean;
+  showCanvas: boolean;
+  /** See CanvasView. */
+  autoFit: boolean;
+  /** Where only one half shows: switch to this one. */
+  onView: (view: 'notes' | 'canvas') => void;
+}) {
+  const theme = useTheme();
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const selectedId = selection?.id ?? null;
+  // Every card, or a section of the notes (its chunks), instead of one card.
+  const [all, setAll] = useState<{ half: Half; ids: string[] } | null>(null);
+  // The note you were last in, whose section that is.
+  const lastNote = useRef<string | null>(null);
+  // The half you were last in, for keys pressed with nothing selected.
+  const lastIn = useRef<Half>('notes');
+  const selectIn = useCallback((half: Half, id: string | null) => {
+    lastIn.current = half;
+    setAll(null);
+    setSelection(id === null ? null : { id, in: half });
+  }, []);
+  const selectInNotes = useCallback(
+    (id: string | null) => {
+      if (id !== null) lastNote.current = id;
+      selectIn('notes', id);
+    },
+    [selectIn]
+  );
+  const enterNote = useCallback(
+    (id: string | null) => {
+      lastNote.current = id;
+      selectIn('notes', null);
+    },
+    [selectIn]
+  );
+  const selectOnCanvas = useCallback(
+    (id: string | null) => selectIn('canvas', id),
+    [selectIn]
+  );
+
+  // Undo/redo of canvas steps, deletes from either half included.
+  const [undoManager] = useState<Y.UndoManager>(() =>
+    store.createUndoManager(leafId)
+  );
+  useEffect(() => () => undoManager.destroy(), [undoManager]);
+
+  // Undo takes back the latest step, so a step can offer it only until there
+  // is another, or until the leaf closes.
+  const last = useRef<{ dismiss: () => void; undo: () => void } | null>(null);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    const outdated = () => {
+      last.current?.dismiss();
+      last.current = null;
+    };
+    const events = [
+      'stack-item-added',
+      'stack-item-updated',
+      'stack-item-popped',
+    ] as const;
+    events.forEach((event) => undoManager.on(event, outdated));
+    return () => {
+      closed.current = true;
+      events.forEach((event) => undoManager.off(event, outdated));
+      outdated();
+    };
+  }, [undoManager]);
+  useUndoLast(last);
+
+  /** Does one undoable step and says so, with Undo at hand. */
+  const step = useCallback(
+    <T,>(toast: Omit<Toast, 'action'>, run: () => T): T => {
+      undoManager.stopCapturing();
+      const result = run();
+      undoManager.stopCapturing();
+      // Photos can be ready only after you've gone to another leaf.
+      if (closed.current) {
+        showToast(toast);
+        return result;
+      }
+      const undo = () => void undoManager.undo();
+      last.current = {
+        undo,
+        dismiss: showToast({
+          ...toast,
+          action: { label: 'Undo', onPress: undo },
+        }),
+      };
+      return result;
+    },
+    [undoManager]
+  );
+
+  const deleteCard = useCallback(
+    (id: string) => {
+      if (!store.getItem(leafId, id)) return;
+      step(
+        { icon: 'trash', message: 'Card deleted' },
+        () => void deleteItemWithBlobs(store, leafId, id)
+      );
+      setSelection(null);
+    },
+    [store, leafId, step]
+  );
+
+  const photosIn = (ids: string[]) =>
+    ids
+      .map((id) => store.getItem(leafId, id))
+      .filter((item) => item !== undefined)
+      .filter((item) => !isTextItem(item));
+  const deleteSection = (ids: string[]) => {
+    const message =
+      photosIn(ids).length > 0
+        ? 'Section deleted, photos still on the canvas'
+        : 'Section deleted';
+    step({ icon: 'trash', message }, () => store.deleteNotes(leafId, ids));
+    setSelection(null);
+  };
+  // The text of these notes, or the photo if that is all there is: the
+  // clipboard takes no more than one.
+  const copySection = (ids: string[]) => {
+    const text = store.notesText(leafId, ids);
+    const photos = photosIn(ids);
+    if (!text && photos.length !== 1) {
+      const message = photos.length
+        ? 'Photos copy one at a time: click one, then copy'
+        : 'Nothing to copy';
+      return void showToast({ icon: 'alert', message });
+    }
+    const message = !text
+      ? 'Image copied'
+      : photos.length
+        ? 'Text copied, without the photos'
+        : 'Text copied';
+    (text ? copyText(text) : copyImage(photos[0])).then(
+      () => showToast({ icon: 'check', message }),
+      () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
+    );
+  };
+  useSelectAll({
+    all: all?.half ?? null,
+    current: () =>
+      !showCanvas ? 'notes' : !showNotes ? 'canvas' : lastIn.current,
+    onSelect: (half) => {
+      if (!half) return setAll(null);
+      const ids =
+        half === 'notes'
+          ? store.sectionOf(leafId, lastNote.current)
+          : store.chunkOrder(leafId);
+      if (ids.length === 0) return;
+      lastIn.current = half;
+      setSelection(null);
+      setAll({ half, ids });
+    },
+    onDelete: () => {
+      if (all?.half === 'notes') deleteSection(all.ids);
+      else
+        step(
+          { icon: 'trash', message: 'All cards deleted' },
+          () => void deleteCardsWithBlobs(store, leafId)
+        );
+      setAll(null);
+    },
+    onCopy: () => copySection(all?.ids ?? []),
+  });
+
+  // Photos the canvas should show you, until it has.
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const revealed = useCallback(() => setReveal(null), []);
+
+  /** Where photos pasted now will go: after this note (see addPhotos). */
+  const photosAfter = useCallback(
+    (after: string | null | undefined, select = false): PlacePhotos =>
+      (images) => {
+        // The leaf can be deleted while they're being made ready.
+        if (!store.leaves.has(leafId)) return;
+        const ids = step(
+          {
+            icon: 'check',
+            message:
+              images.length === 1
+                ? 'Photo added'
+                : `${images.length} photos added`,
+          },
+          () => store.addPhotos(leafId, after, images)
+        );
+        if (select && ids.length === 1) selectOnCanvas(ids[0]);
+        setReveal({ ids, go: false });
+      },
+    [store, leafId, step, selectOnCanvas]
+  );
+  // Pasted with no field to type in: after the block selected in the notes,
+  // or on the canvas, whose photos go at the end of the notes.
+  usePasteImages(
+    useCallback(
+      () =>
+        selection?.in === 'notes'
+          ? photosAfter(selection.id)
+          : photosAfter(undefined, true),
+      [selection, photosAfter]
+    )
+  );
+
+  const addLink = useCallback(
+    (id: string | null, caret: number, link: string) =>
+      step({ icon: 'check', message: 'Link added' }, () =>
+        store.addLink(leafId, id, caret, link)
+      ),
+    [store, leafId, step]
+  );
+
+  const hidePhoto = useCallback(
+    (id: string) => {
+      step(
+        { icon: 'check', message: 'Removed from notes, still on the canvas' },
+        () => store.hideFromNotes(leafId, id)
+      );
+      setSelection(null);
+    },
+    [store, leafId, step]
+  );
+
+  useCopyCard(
+    useCallback(
+      () => (selectedId && store.getItem(leafId, selectedId)) || null,
+      [store, leafId, selectedId]
+    )
+  );
+
+  // The note whose card was last double-clicked; `at` makes a repeat count.
+  const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
+  const spotlightNote = useCallback(
+    (id: string) => setSpotlight({ id, at: Date.now() }),
+    []
+  );
+  const showInNotes = useCallback(
+    (id: string) => {
+      undoManager.stopCapturing();
+      store.showInNotes(leafId, id);
+      undoManager.stopCapturing();
+      spotlightNote(id);
+      if (!showNotes)
+        showToast({ icon: 'check', message: 'Back in your notes' });
+    },
+    [store, leafId, undoManager, showNotes, spotlightNote]
+  );
+
+  // The photo that brought you to the canvas, where only one half shows.
+  const [cameFrom, setCameFrom] = useState<string | null>(null);
+  const showOnCanvas = (id: string) => {
+    setReveal({ ids: [id], go: true });
+    if (showCanvas) return;
+    setCameFrom(id);
+    onView('canvas');
+  };
+  const goBack = () => {
+    if (cameFrom) spotlightNote(cameFrom);
+    setCameFrom(null);
+    setReveal(null);
+    onView('notes');
+  };
+
+  return (
+    <>
+      {showNotes && (
+        <View nativeID={NOTES_ID} style={styles.notepad}>
+          <Notepad
+            leafId={leafId}
+            store={store}
+            selectedId={selectedId}
+            keysHere={selection?.in === 'notes'}
+            selectedSection={all?.half === 'notes' ? all.ids : null}
+            onSelect={selectInNotes}
+            onEnter={enterNote}
+            onDelete={deleteCard}
+            photosAfter={photosAfter}
+            onAddLink={addLink}
+            onCopySection={copySection}
+            onDeleteSection={deleteSection}
+            onShowPhoto={showOnCanvas}
+            onHidePhoto={hidePhoto}
+            spotlight={spotlight}
+          />
+        </View>
+      )}
+      {showNotes && showCanvas && (
+        <View
+          style={[
+            styles.divider,
+            { backgroundColor: theme.backgroundSelected },
+          ]}
+        />
+      )}
+      {showCanvas && (
+        <View style={styles.canvas}>
+          <CanvasView
+            canvasId={leafId}
+            store={store}
+            undoManager={undoManager}
+            selectedId={selectedId}
+            allSelected={all?.half === 'canvas'}
+            onSelect={selectOnCanvas}
+            onDelete={deleteCard}
+            photosAfter={photosAfter}
+            reveal={reveal}
+            onRevealed={revealed}
+            onShowInNotes={showInNotes}
+            autoFit={autoFit}
+            onSpotlight={spotlightNote}
+          />
+          {cameFrom && !showNotes && <BackToNotes onPress={goBack} />}
+        </View>
+      )}
+    </>
+  );
+}
+
+function BackToNotes({ onPress }: { onPress: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <ThemedView
+      type="backgroundElement"
+      style={[styles.back, { top: Spacing.three + insets.top }]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        hitSlop={Spacing.two}
+        style={({ pressed }) => [styles.backLabel, pressed && styles.pressed]}
+      >
+        <ThemedText type="small">← Back to notes</ThemedText>
+      </Pressable>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  notepad: {
+    flex: 4,
+  },
+  divider: {
+    width: StyleSheet.hairlineWidth,
+  },
+  canvas: {
+    flex: 6,
+  },
+  back: {
+    position: 'absolute',
+    left: Spacing.three,
+    borderRadius: Spacing.one,
+  },
+  backLabel: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+});

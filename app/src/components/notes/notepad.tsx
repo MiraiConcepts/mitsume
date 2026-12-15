@@ -1,6 +1,6 @@
-import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -12,19 +12,34 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { soleLink } from '@/notes/links';
 import { isTextItem } from '@/notes/types';
-import { useBlobUrl } from '@/notes/use-blob-url';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
+import { useEditorHub } from './editor-hub';
 import { caretOf, setCaret } from './field-caret';
+import {
+  blurField,
+  caretLine,
+  indexAt,
+  reveal,
+  windowFocused,
+} from './field-lines';
+import { LinkFrame } from './link-frame';
 import { NoteInput } from './note-input';
+import { PhotoGallery } from './photo-gallery';
+import { createRowKeys } from './row-keys';
+import { SectionTools, TOOLS_HEIGHT } from './section-tools';
+import { useBlockKeys } from './use-block-keys';
 import { usePasteImages } from './use-paste';
+import { usePasteLink } from './use-paste-link';
 
-import type { NotesStore } from '@/notes/store';
+import type { PlacePhotos } from './use-paste';
+import type { AddedLink, NotesStore } from '@/notes/store';
 import type {
+  CanvasItem,
   CanvasItems,
   ImageItem,
-  IngestedImage,
   TextItem,
 } from '@/notes/types';
 import type {
@@ -32,15 +47,43 @@ import type {
   TextInput,
   TextInputKeyPressEventData,
   TextStyle,
+  ViewStyle,
 } from 'react-native';
 
 /** Where the caret should go once the field it belongs to has rendered. */
-type Focus = { id: string; caret: number };
+type Focus = {
+  id: string;
+  caret: number | { line: 'first' | 'last'; x: number };
+};
+
+/** In place of an id: the empty field after the last chunk. */
+const TAIL = 'tail';
+const EMPTY: TextItem = {
+  id: TAIL,
+  kind: 'text',
+  text: '',
+  x: 0,
+  y: 0,
+  w: 0,
+  h: 0,
+  z: 0,
+};
+
+/** A chunk the caret steps onto as a whole: a photo, or only a link. */
+const isBlock = (item: CanvasItem): boolean =>
+  !isTextItem(item) || soleLink(item.text) !== null;
+
+const isBlank = (item: CanvasItem): boolean =>
+  isTextItem(item) && item.text.trim() === '';
 
 /** Within this many px of the end counts as reading the latest note. */
 const AT_END_SLOP = 24;
 /** How long a spotlit note stays highlighted. */
 const SPOTLIGHT_MS = 1600;
+/** Between chunks of one section. */
+const GAP = Spacing.two + Spacing.one;
+/** Longer than a click takes, from press to release. */
+const DROP_DRAFT_MS = 300;
 /** Room left above a spotlit note when it scrolls into view. */
 const SPOTLIGHT_OFFSET = 96;
 
@@ -49,20 +92,56 @@ export type Spotlight = { id: string; at: number };
 
 /**
  * A leaf's notes: its chunks in notes order, each one a card on the canvas
- * too. Text chunks are plain fields, image chunks show the picture, and a
- * thin line separates them. Laid out like a chat: the newest chunk sits at
- * the bottom, the stack is pinned there with the free space above it, and
- * the pane keeps the latest chunk in view unless you've scrolled up. Typing `---` on its own line splits a chunk;
- * Backspace at the start of one merges it into the text chunk above. Mount
- * with key={leafId} — a fresh instance per leaf, like the canvas.
+ * too. Text chunks are plain fields, links cards, and photos a gallery. They
+ * make one section until you put a break in, which is a thin line. Laid out
+ * like a chat: the newest chunk sits at the bottom, the stack is pinned there with
+ * the free space above it, and the pane keeps the latest chunk in view unless
+ * you've scrolled up. Typing `---` on its own line is a break; Backspace
+ * right after one takes it away, and at the start of any other text chunk
+ * merges it into the one above. On web the
+ * keyboard walks the whole page (see onKeyPress). Mounted afresh per leaf
+ * (see OpenLeaf's key).
  */
 export function Notepad({
   leafId,
   store,
+  selectedId,
+  keysHere,
+  selectedSection,
+  onSelect,
+  onEnter,
+  onDelete,
+  photosAfter,
+  onAddLink,
+  onCopySection,
+  onDeleteSection,
+  onShowPhoto,
+  onHidePhoto,
   spotlight,
 }: {
   leafId: string;
   store: NotesStore;
+  /** The selected card, shared with the canvas; a block shows it here too. */
+  selectedId: string | null;
+  /** It was selected here, not on the canvas, so the keys are the notes'. */
+  keysHere: boolean;
+  /** The chunks of a whole section, when that is selected instead. */
+  selectedSection: string[] | null;
+  onSelect: (id: string | null) => void;
+  /** The caret is in this note now (null: on the empty page). */
+  onEnter: (id: string | null) => void;
+  onDelete: (id: string) => void;
+  /** Places photos pasted into the notes after this chunk (null = the top). */
+  photosAfter: (id: string | null) => PlacePhotos;
+  /** Makes a pasted link a chunk of its own (see addLink in the store). */
+  onAddLink: (id: string | null, caret: number, link: string) => AddedLink;
+  /** With the ids of all its chunks. */
+  onCopySection: (ids: string[]) => void;
+  onDeleteSection: (ids: string[]) => void;
+  /** Goes to a photo on the canvas. */
+  onShowPhoto: (id: string) => void;
+  /** Takes a photo out of the notes, leaving it on the canvas. */
+  onHidePhoto: (id: string) => void;
   /** Its card was double-clicked: scroll to the note and highlight it. */
   spotlight?: Spotlight | null;
 }) {
@@ -74,95 +153,458 @@ export function Notepad({
   // Both snapshots are change signals; the store keeps the one ordering rule.
   const items = useYSnapshot<CanvasItems>(store.itemsMapFor(leafId));
   const list = useYSnapshot<string[]>(store.chunkListFor(leafId));
-  const chunks = useMemo(
-    () =>
-      store
-        .chunkOrder(leafId)
-        .map((id) => items[id])
-        .filter(Boolean),
+  // Photos that follow each other are one row, which goes by its first one.
+  const { chunks, starts, photosOf, rowOf } = useMemo(
+    () => {
+      const chunks: CanvasItem[] = [];
+      const starts = new Set<string>();
+      const photosOf = new Map<string, ImageItem[]>();
+      const rowOf = new Map<string, string>();
+      for (const row of store.noteRows(leafId)) {
+        const all = row.ids.map((id) => items[id]).filter(Boolean);
+        const [head] = all;
+        if (!head) continue;
+        chunks.push(head);
+        if (row.starts) starts.add(head.id);
+        for (const { id } of all) rowOf.set(id, head.id);
+        if (!isTextItem(head)) photosOf.set(head.id, all as ImageItem[]);
+      }
+      return { chunks, starts, photosOf, rowOf };
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- list IS a change signal
     [store, leafId, items, list]
   );
   const last = chunks.at(-1);
-  // Somewhere to type after an image, and the whole page when empty.
-  const tail = !last || !isTextItem(last);
+  /** What to put a new chunk after, for it to follow this row. */
+  const endOf = (id: string): string => photosOf.get(id)?.at(-1)?.id ?? id;
+  // Somewhere to type after an image or a link, and the whole page when empty.
+  const tail = !last || isBlock(last);
 
   const fields = useRef(new Map<string, TextInput>());
   const tailField = useRef<TextInput>(null);
   const scroller = useRef<ScrollView>(null);
   // Following the latest chunk: true until you scroll away from the end.
   const atEnd = useRef(true);
+  const scrollTop = useRef(0);
   const pendingFocus = useRef<Focus | null>(null);
   // The chunk an image pasted into the notes goes after: the focused one,
   // or (from the tail field) the last; undefined when no field is focused.
   const pasteAfter = useRef<string | null | undefined>(undefined);
   // Native has no DOM caret to read, so it is tracked from selection events.
   const carets = useRef(new Map<string, { start: number; end: number }>());
+  // Rows, and each photo, for bringing one into sight.
+  const rows = useRef(new Map<string, View>());
+  const photoViews = useRef(new Map<string, View>());
+  // The column the caret keeps while the up and down keys cross chunks.
+  const goalX = useRef<number | null>(null);
   // Each chunk's top within the scroll content, for scrolling to it.
   const tops = useRef(new Map<string, number>());
   // The spotlight fades once its time is up; a new one lights again.
   const [faded, setFaded] = useState<number | null>(null);
-  const lit = spotlight && spotlight.at !== faded ? spotlight.id : null;
+  const spotlit = spotlight ? (rowOf.get(spotlight.id) ?? null) : null;
+  const lit = spotlight && spotlight.at !== faded ? spotlit : null;
 
+  // The row to scroll to, kept until it has been laid out.
+  const wanted = useRef<string | null>(null);
+  const scrollToWanted = () => {
+    const top =
+      wanted.current === null ? undefined : tops.current.get(wanted.current);
+    if (top === undefined) return;
+    wanted.current = null;
+    // Reading back through the notes now: don't snap to the end.
+    atEnd.current = false;
+    scroller.current?.scrollTo({
+      y: Math.max(0, top - SPOTLIGHT_OFFSET),
+      animated: true,
+    });
+  };
   useEffect(() => {
-    if (!spotlight) return;
-    const top = tops.current.get(spotlight.id);
-    if (top !== undefined) {
-      // Reading back through the notes now: don't snap to the end.
-      atEnd.current = false;
-      scroller.current?.scrollTo({
-        y: Math.max(0, top - SPOTLIGHT_OFFSET),
-        animated: true,
-      });
-    }
+    if (!spotlight || spotlit === null) return;
+    wanted.current = spotlit;
+    scrollToWanted();
     const timer = setTimeout(() => setFaded(spotlight.at), SPOTLIGHT_MS);
     return () => clearTimeout(timer);
-  }, [spotlight]);
+  }, [spotlight, spotlit]);
 
-  // After a split or merge, put the caret in the field it now belongs to.
-  useEffect(() => {
+  // Puts the caret where it's due, once the field for it is there.
+  const applyFocus = () => {
     const focus = pendingFocus.current;
-    const field = focus && fields.current.get(focus.id);
+    const field =
+      focus &&
+      (focus.id === TAIL ? tailField.current : fields.current.get(focus.id));
     if (!focus || !field) return;
     pendingFocus.current = null;
     field.focus();
-    setCaret(field, focus.caret);
+    if (focus.id === TAIL) return;
+    const { caret } = focus;
+    setCaret(
+      field,
+      typeof caret === 'number'
+        ? caret
+        : (indexAt(field, caret.line, caret.x) ?? 0)
+    );
+  };
+  useEffect(applyFocus);
+
+  const [rowKeys] = useState(createRowKeys);
+  /** The focused field is this chunk's from now on. */
+  const enter = (id: string) => {
+    pasteAfter.current = id;
+    onEnter(id);
+  };
+  const textOf = (id: string): string => {
+    const item = store.getItem(leafId, id);
+    return item && isTextItem(item) ? item.text : '';
+  };
+  const onChange = (id: string, next: string) => {
+    const old = textOf(id);
+    const split = store.typeChunk(leafId, id, next);
+    if (!split) return;
+    // The field goes on with what came after the break.
+    const after = textOf(split);
+    const before = (text: string) =>
+      text.endsWith(after) ? text.slice(0, text.length - after.length) : '';
+    rowKeys.handOver(id, split, [before(old), before(next)]);
+    enter(split);
+    if (Platform.OS !== 'web') {
+      // At the end of the notes it can end up just where the old row was.
+      tops.current.set(split, tops.current.get(id) ?? 0);
+      showTools(split, true);
+    }
+    // It has the focus; with nothing in it the caret can't be elsewhere, and
+    // moving it could cross what is being typed.
+    if (after) pendingFocus.current = { id: split, caret: 0 };
+  };
+  const onFieldChange = (key: string, raw: string) => {
+    const { id, text } = rowKeys.read(key, raw);
+    if (id === null) onTailChange(text);
+    else onChange(id, text);
+  };
+
+  const focusNote = (id: string, caret: Focus['caret'] = 0) => {
+    pendingFocus.current = { id, caret };
+    applyFocus();
+  };
+  const selectBlock = (id: string) => {
+    blurField();
+    onSelect(id);
+    reveal(photoViews.current.get(id) ?? rows.current.get(id));
+  };
+
+  /**
+   * Goes to the chunk at `index`, coming from below or above: into the text
+   * of one, at the column `x` when moving by lines, or selecting a block.
+   * Past the last one is the tail, if there is one. Says whether it went.
+   */
+  const goTo = (
+    index: number,
+    from: 'below' | 'above',
+    x: number | null
+  ): boolean => {
+    const item = chunks[index];
+    if (!item) {
+      if (index !== chunks.length || !tail) return false;
+      focusNote(TAIL);
+    } else if (isBlock(item))
+      selectBlock(from === 'below' ? endOf(item.id) : item.id);
+    else if (x !== null)
+      focusNote(item.id, { line: from === 'below' ? 'last' : 'first', x });
+    else
+      focusNote(item.id, from === 'below' ? (item as TextItem).text.length : 0);
+    return true;
+  };
+
+  // Deleting a section leaves you at the start of the next, or at the end.
+  const section = useRef<{ id: string; index: number } | null>(null);
+  useEffect(() => {
+    const was = section.current;
+    const [id] = selectedSection ?? [];
+    section.current = id
+      ? { id, index: chunks.findIndex((c) => c.id === id) }
+      : null;
+    if (!was || id || rowOf.has(was.id)) return;
+    if (was.index < chunks.length) goTo(was.index, 'above', null);
+    else if (!goTo(chunks.length, 'above', null))
+      goTo(chunks.length - 1, 'below', null);
   });
 
-  const onChange = (id: string, next: string) => {
-    const split = store.typeChunk(leafId, id, next);
-    if (split) pendingFocus.current = { id: split, caret: 0 };
+  // A blank note made to have somewhere to type; it goes again if you don't.
+  const draft = useRef<string | null>(null);
+  /** A new line of writing right under a block. */
+  const writeBelow = (index: number) => {
+    if (index === chunks.length - 1) return focusNote(TAIL);
+    const id = store.insertTextChunk(leafId, endOf(chunks[index].id), '');
+    draft.current = id;
+    focusNote(id);
+  };
+  const dropDraft = (id: string) => {
+    if (draft.current !== id || !windowFocused()) return;
+    // Not yet: the press that took the caret away is still going on, and the
+    // rows moving up under it would make it miss.
+    setTimeout(() => {
+      if (draft.current !== id || fields.current.get(id)?.isFocused()) return;
+      draft.current = null;
+      store.dropBlankChunk(leafId, id);
+    }, DROP_DRAFT_MS);
   };
 
+  /**
+   * A press on the empty space of a row puts the caret in its section: in the
+   * row's own text, or around photos and links in the nearest text below
+   * them, else above, else on a new line under them.
+   */
+  const enterSection = (index: number) => {
+    if (!chunks[index]) return focusNote(TAIL);
+    const isText = (i: number) => chunks[i] && !isBlock(chunks[i]);
+    const lengthOf = (i: number) => (chunks[i] as TextItem).text.length;
+    if (isText(index)) return focusNote(chunks[index].id, lengthOf(index));
+    let below = index + 1;
+    while (chunks[below] && !starts.has(chunks[below].id)) {
+      if (isText(below)) return focusNote(chunks[below].id);
+      below += 1;
+    }
+    if (!chunks[below]) return focusNote(TAIL);
+    for (let i = index; i > 0 && !starts.has(chunks[i].id); i -= 1)
+      if (isText(i - 1)) return focusNote(chunks[i - 1].id, lengthOf(i - 1));
+    writeBelow(below - 1);
+  };
+
+  /**
+   * Keys that leave a field, or take in its neighbours: the notes read as one
+   * page, so the caret walks on from one chunk to the next, and an image or a
+   * link is stepped onto as a whole. Backspace never eats into one: it is
+   * selected first, and goes on the next press. `id` is null for the tail.
+   */
   const onKeyPress = (
-    id: string,
+    id: string | null,
     e: NativeSyntheticEvent<TextInputKeyPressEventData>
   ) => {
-    if (e.nativeEvent.key !== 'Backspace') return;
-    const caret = caretOf(e.target) ?? carets.current.get(id);
-    if (!caret || caret.start !== 0 || caret.end !== 0) return;
-    const merged = store.mergeChunkUp(leafId, id);
-    if (!merged) return;
-    e.preventDefault();
-    pendingFocus.current = merged;
+    const { key } = e.nativeEvent;
+    const keys = e.nativeEvent as unknown as Partial<KeyboardEvent>;
+    const caret =
+      caretOf(e.target) ?? (id === null ? null : carets.current.get(id));
+    const column = goalX.current;
+    goalX.current = null;
+    if (!caret || caret.start !== caret.end || keys.isComposing) return;
+    const index =
+      id === null ? chunks.length : chunks.findIndex((c) => c.id === id);
+    const item = chunks[index];
+    const prev = chunks[index - 1];
+    const next = chunks[index + 1];
+    const text = item && isTextItem(item) ? item.text : '';
+    const inLink = item !== undefined && isBlock(item);
+    const atStart = caret.start === 0;
+
+    if (Platform.OS !== 'web') {
+      // No way to select a block there: only text joins text.
+      if (key !== 'Backspace' || !atStart || !id) return;
+      if (starts.has(id) && (inLink || isBlock(prev)))
+        store.removeBreak(leafId, id);
+      else if (!inLink && prev && !isBlock(prev))
+        pendingFocus.current = store.mergeChunkUp(leafId, id);
+      return;
+    }
+
+    const plain =
+      !keys.shiftKey && !keys.metaKey && !keys.ctrlKey && !keys.altKey;
+    const atEnd = caret.start === text.length;
+    const act = (): boolean => {
+      if (key === 'Backspace') {
+        if (!atStart) return false;
+        // The break above goes first, where there is no text to join.
+        if (item && starts.has(item.id) && (inLink || isBlock(prev))) {
+          store.removeBreak(leafId, item.id);
+          // A blank line at the very end is there anyway after a block.
+          if (text === '' && !next) {
+            store.dropBlankChunk(leafId, item.id);
+            focusNote(TAIL);
+          }
+          return true;
+        }
+        if (inLink) return (selectBlock(item.id), true);
+        if (prev && isBlock(prev)) {
+          if (id) store.dropBlankChunk(leafId, id);
+          selectBlock(endOf(prev.id));
+          return true;
+        }
+        if (!id) return false;
+        if (prev) {
+          pendingFocus.current = store.mergeChunkUp(leafId, id);
+          return true;
+        }
+        // A blank line above everything: there is nothing to join it to.
+        if (text !== '' || !next) return false;
+        store.dropBlankChunk(leafId, id);
+        return goTo(index + 1, 'above', null);
+      }
+      if (!plain) return false;
+      switch (key) {
+        case 'Delete':
+          if (!atEnd || !id || !next) return false;
+          if (isBlock(next) && starts.has(next.id)) {
+            store.removeBreak(leafId, next.id);
+          } else if (isBlock(next)) {
+            store.dropBlankChunk(leafId, id);
+            selectBlock(next.id);
+          } else if (!inLink) {
+            pendingFocus.current = { id, caret: text.length };
+            store.mergeChunkUp(leafId, next.id);
+          }
+          return true;
+        case 'ArrowLeft':
+          return atStart && goTo(index - 1, 'below', null);
+        case 'ArrowRight':
+          return atEnd && goTo(index + 1, 'above', null);
+        case 'ArrowUp':
+        case 'ArrowDown': {
+          const line = caretLine(e.target);
+          const up = key === 'ArrowUp';
+          if (!line || !(up ? line.first : line.last)) return false;
+          const x = column ?? line.x;
+          if (!goTo(up ? index - 1 : index + 1, up ? 'below' : 'above', x))
+            return false;
+          goalX.current = x;
+          return true;
+        }
+        case 'Enter':
+          // Another line in a link's note would turn its card back into text.
+          if (!inLink || !atEnd) return false;
+          writeBelow(index);
+          return true;
+        case 'Escape':
+          if (inLink) selectBlock(item.id);
+          return inLink;
+        default:
+          return false;
+      }
+    };
+    if (act()) e.preventDefault();
   };
+
+  const selectedIndex = chunks.findIndex(
+    (c) => selectedId !== null && c.id === rowOf.get(selectedId)
+  );
+  const selectedRow = chunks[selectedIndex];
+  // Photos are selected one by one, along their gallery.
+  const gallery = selectedRow ? (photosOf.get(selectedRow.id) ?? []) : [];
+  const photoIndex = gallery.findIndex((photo) => photo.id === selectedId);
+  const selectedBlock = photoIndex < 0 ? selectedRow : gallery[photoIndex];
+  // Deletes the selected block (a photo only from the notes: its card stays),
+  // and leaves you next to where it was.
+  const deleteBlock = () => {
+    const prev = chunks[selectedIndex - 1];
+    const next = chunks[selectedIndex + 1];
+    const beside = gallery[photoIndex - 1] ?? gallery[photoIndex + 1];
+    if (isTextItem(selectedBlock)) onDelete(selectedBlock.id);
+    else onHidePhoto(selectedBlock.id);
+    if (beside) selectBlock(beside.id);
+    else if (prev && !isBlock(prev))
+      focusNote(prev.id, (prev as TextItem).text.length);
+    else if (!next) focusNote(TAIL);
+    else if (isBlock(next)) selectBlock(next.id);
+    else focusNote(next.id);
+  };
+  useBlockKeys(
+    keysHere && selectedBlock !== undefined && isBlock(selectedBlock),
+    (e) => {
+      const link = isTextItem(selectedBlock)
+        ? soleLink(selectedBlock.text)
+        : null;
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === 'Enter' && mod && !isTextItem(selectedBlock)) {
+        if (!e.repeat) onShowPhoto(selectedBlock.id);
+        return true;
+      }
+      if (e.key === 'Enter' && mod) {
+        if (link && !e.repeat) void Linking.openURL(link);
+        return link !== null;
+      }
+      if (mod || e.altKey || e.shiftKey) return false;
+      switch (e.key) {
+        case 'ArrowUp':
+          goTo(selectedIndex - 1, 'below', goalX.current);
+          return true;
+        case 'ArrowDown':
+          goTo(selectedIndex + 1, 'above', goalX.current);
+          return true;
+        case 'ArrowLeft': {
+          const photo = gallery[photoIndex - 1];
+          if (photo) selectBlock(photo.id);
+          else goTo(selectedIndex - 1, 'below', null);
+          return true;
+        }
+        case 'ArrowRight': {
+          const photo = gallery[photoIndex + 1];
+          if (photo) selectBlock(photo.id);
+          else goTo(selectedIndex + 1, 'above', null);
+          return true;
+        }
+        case 'Enter':
+          if (isTextItem(selectedBlock))
+            focusNote(selectedBlock.id, selectedBlock.text.length);
+          else writeBelow(selectedIndex);
+          return true;
+        case 'Backspace':
+        case 'Delete':
+          // Holding the key down to clear text must stop at a card.
+          if (!e.repeat) deleteBlock();
+          return true;
+        case 'Escape':
+          onSelect(null);
+          return true;
+        default:
+          return false;
+      }
+    }
+  );
 
   const onTailChange = (next: string) => {
-    const id = store.insertTextChunk(leafId, last?.id ?? null, '');
+    const id = store.insertTextChunk(leafId, last ? endOf(last.id) : null, '');
+    rowKeys.becomes(id);
+    // Its row stays put, so it won't be laid out anew.
+    tops.current.set(id, tops.current.get(TAIL) ?? 0);
+    enter(id);
+    if (Platform.OS !== 'web') showTools(last ? headOf(chunks.length - 1) : id);
     onChange(id, next);
-    pendingFocus.current ??= { id, caret: next.length };
   };
 
-  const lastPasted = useRef<string | null>(null);
-  const onIngested = useCallback(
-    (image: IngestedImage, index: number) => {
-      const after = index === 0 ? pasteAfter.current : lastPasted.current;
-      if (after === undefined) return;
-      lastPasted.current = store.addImageChunk(leafId, after, image);
-    },
-    [store, leafId]
+  usePasteImages(
+    useCallback(
+      () =>
+        pasteAfter.current === undefined
+          ? null
+          : photosAfter(pasteAfter.current),
+      [photosAfter]
+    ),
+    'text'
   );
-  usePasteImages(onIngested, 'text');
+
+  // A link pasted on a line of its own is a preview right away, with no need
+  // for a break; within a line it's part of the text.
+  usePasteLink((link, field) => {
+    const inTail = field === (tailField.current as unknown);
+    const item = chunks.find(
+      ({ id }) => fields.current.get(id) === (field as unknown)
+    );
+    const { selectionStart: caret, selectionEnd, value } = field;
+    if (caret !== selectionEnd || !(inTail || (item && isTextItem(item))))
+      return false;
+    const alone =
+      /(^|\n)[ \t]*$/.test(value.slice(0, caret)) &&
+      /^[ \t]*(\n|$)/.test(value.slice(caret));
+    const afterLink =
+      item !== undefined && isBlock(item) && caret === value.length;
+    if (!alone && !afterLink) return false;
+    const after = item?.id ?? (last ? endOf(last.id) : null);
+    const added = onAddLink(after, caret, link);
+    const atTheEnd = !item || item.id === last?.id;
+    pendingFocus.current = added.rest
+      ? { id: added.rest, caret: 0 }
+      : atTheEnd
+        ? { id: TAIL, caret: 0 }
+        : { id: added.link, caret: link.length };
+    return true;
+  });
 
   // Clicking the free space above the notes carries on at their end.
   const focusEnd = () => {
@@ -171,6 +613,41 @@ export function Notepad({
     field.focus();
     if (!tail && isTextItem(last)) setCaret(field, last.text.length);
   };
+
+  const hub = useEditorHub();
+  useEffect(() => hub.startWith(focusEnd));
+
+  /** How far into its row a chunk starts, below the line or the gap. */
+  const topOf = (id: string, index: number) =>
+    starts.has(id) ? 2 * Spacing.three + 1 : index > 0 ? GAP : 0;
+
+  // Copy and delete for the section under the pointer, by its first row:
+  // across the line above it, over nothing in it, or once that has scrolled
+  // away at the top of what's in sight.
+  const [tools, setTools] = useState<{ head: string; top: number } | null>(
+    null
+  );
+  const showTools = (head: string, underLine = starts.has(head)) => {
+    const at = underLine ? Spacing.three - TOOLS_HEIGHT / 2 : -TOOLS_HEIGHT;
+    const top = Math.max(
+      (tops.current.get(head) ?? 0) + at,
+      scrollTop.current + Spacing.two
+    );
+    setTools((now) =>
+      now?.head === head && now.top === top ? now : { head, top }
+    );
+  };
+  const blankPage = chunks.length === 1 && isBlank(chunks[0]);
+  const headOf = (index: number): string => {
+    let head = Math.min(index, chunks.length - 1);
+    while (head > 0 && !starts.has(chunks[head].id)) head -= 1;
+    return chunks[head].id;
+  };
+
+  // The empty field is drawn as one more text row, so that it can turn into
+  // one (see createRowKeys).
+  const empty = tail ? EMPTY : null;
+  const shown = empty ? [...chunks, empty] : chunks;
 
   const textStyle: TextStyle[] = [styles.text, { color: theme.text }];
 
@@ -182,6 +659,8 @@ export function Notepad({
         onScroll={(e) => {
           const { contentOffset, contentSize, layoutMeasurement } =
             e.nativeEvent;
+          scrollTop.current = contentOffset.y;
+          if (tools) showTools(tools.head);
           atEnd.current =
             contentOffset.y + layoutMeasurement.height >=
             contentSize.height - AT_END_SLOP;
@@ -207,80 +686,141 @@ export function Notepad({
           // Keyboard focus belongs to the fields, not this filler.
           focusable={false}
         />
-        {chunks.map((item, index) => (
-          <View
-            key={item.id}
-            // Its own stacking layer, so the highlight can sit behind the text.
-            style={styles.chunk}
-            onLayout={(e) => tops.current.set(item.id, e.nativeEvent.layout.y)}
-          >
-            {index > 0 && (
-              <View
-                style={[
-                  styles.divider,
-                  { backgroundColor: theme.backgroundSelected },
-                ]}
+        {shown.map((item, index) => {
+          const key =
+            item === empty ? rowKeys.tailKey(last?.id) : rowKeys.keyOf(item.id);
+          return (
+            <View
+              key={key}
+              ref={(row) => {
+                if (row) rows.current.set(item.id, row);
+                else rows.current.delete(item.id);
+              }}
+              // Its own stacking layer, so the highlight can sit behind the text.
+              style={styles.chunk}
+              onPointerEnter={() => {
+                if (last) showTools(headOf(index));
+              }}
+              onPointerLeave={(e) => {
+                // A finger leaves by lifting; its tap still shows the tools.
+                if (e.nativeEvent.pointerType !== 'touch') setTools(null);
+              }}
+              onLayout={(e) => {
+                tops.current.set(item.id, e.nativeEvent.layout.y);
+                if (wanted.current === item.id) scrollToWanted();
+                // Where you write may have become a section of its own.
+                if (Platform.OS !== 'web' && pasteAfter.current === item.id)
+                  showTools(headOf(index));
+                else if (tools?.head === item.id) showTools(item.id);
+              }}
+            >
+              {/* Behind the rest of the row, for presses beside it. */}
+              <Pressable
+                onPress={() => enterSection(index)}
+                focusable={false}
+                style={styles.behind}
               />
-            )}
-            {lit === item.id && (
-              <View
-                style={[
-                  styles.lit,
-                  {
-                    backgroundColor: theme.backgroundSelected,
-                    // Below the divider, when there is one.
-                    top:
-                      index > 0
-                        ? Spacing.three + 1 - Spacing.one
-                        : -Spacing.one,
-                  },
-                ]}
-              />
-            )}
-            {isTextItem(item) ? (
-              <TextChunk
-                item={item}
-                style={textStyle}
-                placeholder={chunks.length === 1 ? 'Start typing…' : undefined}
-                placeholderColor={theme.textSecondary}
-                register={(field) => {
-                  if (field) fields.current.set(item.id, field);
-                  else fields.current.delete(item.id);
-                }}
-                onChange={(next) => onChange(item.id, next)}
-                onKeyPress={(e) => onKeyPress(item.id, e)}
-                onCaret={(caret) => carets.current.set(item.id, caret)}
-                onFocus={() => {
-                  pasteAfter.current = item.id;
-                }}
-                onBlur={() => {
-                  pasteAfter.current = undefined;
-                }}
-              />
-            ) : (
-              <ImageChunk item={item} />
-            )}
-          </View>
-        ))}
-        {tail && (
-          <NoteInput
-            ref={tailField}
-            value=""
-            onChangeText={onTailChange}
-            multiline
-            textAlignVertical="top"
-            placeholder="Start typing…"
-            placeholderTextColor={theme.textSecondary}
-            // Web opens an empty leaf with the caret ready. On Android the
-            // same prop throws the keyboard up before you have asked for it.
-            autoFocus={Platform.OS === 'web' && !last}
-            onFocus={() => {
-              pasteAfter.current = last?.id ?? null;
-            }}
-            onBlur={() => {
-              pasteAfter.current = undefined;
-            }}
-            style={[...textStyle, last && styles.tailAfterImage]}
+              {starts.has(item.id) ? (
+                <>
+                  {/* Above the line is still the section before it. */}
+                  <Pressable
+                    onPress={() => enterSection(index - 1)}
+                    focusable={false}
+                    style={styles.aboveLine}
+                  />
+                  <View
+                    style={[
+                      styles.divider,
+                      { backgroundColor: theme.backgroundSelected },
+                    ]}
+                  />
+                </>
+              ) : (
+                index > 0 && <View style={styles.gap} />
+              )}
+              {lit === item.id && (
+                <View
+                  style={[
+                    styles.lit,
+                    {
+                      backgroundColor: theme.backgroundSelected,
+                      // Below the divider, when there is one.
+                      top: topOf(item.id, index) - Spacing.one,
+                    },
+                  ]}
+                />
+              )}
+              {selectedSection?.includes(item.id) && (
+                <View
+                  style={[
+                    styles.lit,
+                    styles.all,
+                    { top: topOf(item.id, index) - Spacing.one },
+                  ]}
+                />
+              )}
+              {isTextItem(item) ? (
+                <TextChunk
+                  item={item}
+                  selected={item.id === selectedId}
+                  style={textStyle}
+                  placeholder={
+                    item === shown.at(-1) ? 'Start typing…' : undefined
+                  }
+                  // Web opens an empty leaf with the caret ready. On Android the
+                  // same prop throws the keyboard up before you have asked for it.
+                  autoFocus={Platform.OS === 'web' && !last}
+                  placeholderColor={theme.textSecondary}
+                  register={(field) => {
+                    if (item === empty) tailField.current = field;
+                    else if (field) fields.current.set(item.id, field);
+                    else fields.current.delete(item.id);
+                  }}
+                  // This field's key as it was drawn: it may be another's by now.
+                  onChange={(next) => onFieldChange(key, next)}
+                  onKeyPress={(e) =>
+                    onKeyPress(item === empty ? null : item.id, e)
+                  }
+                  onCaret={(caret) => carets.current.set(item.id, caret)}
+                  onFocus={() => {
+                    pasteAfter.current =
+                      item !== empty ? item.id : last ? endOf(last.id) : null;
+                    onEnter(pasteAfter.current);
+                    // No pointer to say which section you're at there.
+                    if (Platform.OS !== 'web' && last) showTools(headOf(index));
+                  }}
+                  onBlur={() => {
+                    pasteAfter.current = undefined;
+                    dropDraft(item.id);
+                  }}
+                />
+              ) : (
+                <PhotoGallery
+                  photos={photosOf.get(item.id) ?? [item]}
+                  selectedId={selectedId}
+                  onPress={(id) => {
+                    selectBlock(id);
+                    onShowPhoto(id);
+                  }}
+                  register={(id, view) => {
+                    if (view) photoViews.current.set(id, view);
+                    else photoViews.current.delete(id);
+                  }}
+                />
+              )}
+            </View>
+          );
+        })}
+        {tools && rowOf.has(tools.head) && !blankPage && (
+          <SectionTools
+            top={tools.top}
+            right={Spacing.four + insets.right}
+            onHover={() => showTools(tools.head)}
+            onLeave={() => setTools(null)}
+            onCopy={() => onCopySection(store.sectionOf(leafId, tools.head))}
+            onDelete={() =>
+              onDeleteSection(store.sectionOf(leafId, tools.head))
+            }
           />
         )}
       </ScrollView>
@@ -290,9 +830,11 @@ export function Notepad({
 
 function TextChunk({
   item,
+  selected,
   style,
   placeholder,
   placeholderColor,
+  autoFocus,
   register,
   onChange,
   onKeyPress,
@@ -301,9 +843,11 @@ function TextChunk({
   onBlur,
 }: {
   item: TextItem;
+  selected: boolean;
   style: TextStyle[];
   placeholder: string | undefined;
   placeholderColor: string;
+  autoFocus: boolean;
   register: (field: TextInput | null) => void;
   onChange: (next: string) => void;
   onKeyPress: (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => void;
@@ -311,36 +855,39 @@ function TextChunk({
   onFocus: () => void;
   onBlur: () => void;
 }) {
+  const link = useMemo(() => soleLink(item.text), [item.text]);
+  const [focused, setFocused] = useState(false);
   return (
-    <NoteInput
-      ref={register}
-      value={item.text}
-      onChangeText={onChange}
-      onKeyPress={onKeyPress}
-      onSelectionChange={(e) => onCaret(e.nativeEvent.selection)}
-      onFocus={onFocus}
-      onBlur={onBlur}
-      multiline
-      // Android centers a multiline field's first line without this.
-      textAlignVertical="top"
-      placeholder={placeholder}
-      placeholderTextColor={placeholderColor}
-      style={style}
-    />
-  );
-}
-
-function ImageChunk({ item }: { item: ImageItem }) {
-  const url = useBlobUrl(item.displayHash);
-  const aspectRatio = item.displayW / item.displayH;
-  return url ? (
-    <Image
-      source={{ uri: url }}
-      style={[styles.image, { aspectRatio }]}
-      contentFit="contain"
-    />
-  ) : (
-    <View style={[styles.image, styles.placeholder, { aspectRatio }]} />
+    <LinkFrame url={link} selected={selected}>
+      {(framed) => (
+        <NoteInput
+          ref={register}
+          value={item.text}
+          onChangeText={onChange}
+          onKeyPress={onKeyPress}
+          onSelectionChange={(e) => onCaret(e.nativeEvent.selection)}
+          onFocus={() => {
+            setFocused(true);
+            onFocus();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            onBlur();
+          }}
+          multiline
+          // Android centers a multiline field's first line without this.
+          textAlignVertical="top"
+          placeholder={placeholder}
+          placeholderTextColor={placeholderColor}
+          autoFocus={autoFocus}
+          style={[
+            ...style,
+            framed && [styles.address, { color: placeholderColor }],
+            framed && !focused && styles.addressAtRest,
+          ]}
+        />
+      )}
+    </LinkFrame>
   );
 }
 
@@ -350,6 +897,11 @@ function ImageChunk({ item }: { item: ImageItem }) {
 // fields already grow with their text.
 const webText = Platform.select({
   web: { outlineStyle: 'none', fieldSizing: 'content' } as unknown as TextStyle,
+});
+
+/** Over the space around the notes, as a press there puts the caret in them. */
+const textCursor = Platform.select({
+  web: { cursor: 'text' } as unknown as ViewStyle,
 });
 
 const styles = StyleSheet.create({
@@ -368,25 +920,47 @@ const styles = StyleSheet.create({
     padding: 0,
     ...webText,
   },
+  // A link's address inside its card: small, and one line until you edit it.
+  address: {
+    fontSize: 14,
+    lineHeight: 20,
+    minHeight: 20,
+  },
+  addressAtRest: {
+    maxHeight: 20,
+    overflow: 'hidden',
+  },
   grow: {
     flexGrow: 1,
   },
-  tailAfterImage: {
-    marginTop: Spacing.three,
+  gap: {
+    height: GAP,
+    pointerEvents: 'none',
+  },
+  behind: {
+    ...StyleSheet.absoluteFill,
+    // The page's margins too.
+    left: -Spacing.four,
+    right: -Spacing.four,
+    ...textCursor,
+  },
+  aboveLine: {
+    height: Spacing.three,
+    marginHorizontal: -Spacing.four,
+    ...textCursor,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    marginVertical: Spacing.three,
-  },
-  image: {
-    width: '100%',
-    borderRadius: Spacing.one,
-  },
-  placeholder: {
-    backgroundColor: 'rgba(128,128,128,0.15)',
+    marginBottom: Spacing.three,
+    pointerEvents: 'none',
   },
   chunk: {
     zIndex: 0,
+  },
+  // Over what it covers, as photos and cards would hide it otherwise.
+  all: {
+    zIndex: 1,
+    backgroundColor: 'rgba(255,189,79,0.3)',
   },
   lit: {
     position: 'absolute',

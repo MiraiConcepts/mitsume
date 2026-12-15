@@ -5,9 +5,16 @@ import { SvgXml } from 'react-native-svg';
 
 import {
   AddOutlineBody,
+  AlertBody,
   BreakBody,
+  CheckBody,
   CheckboxBody,
+  CopyBody,
   LeafIconBodies,
+  LinkBody,
+  PlayBody,
+  TrashBody,
+  UndoBody,
 } from '@/constants/icon-paths';
 
 import type { LeafIconName } from '@/constants/icon-paths';
@@ -30,6 +37,34 @@ export function CheckboxIcon({ size = 24, color }: IconProps) {
 
 export function BreakIcon({ size = 24, color }: IconProps) {
   return <SvgXml xml={svg(BreakBody, size, color)} />;
+}
+
+export function CheckIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(CheckBody, size, color)} />;
+}
+
+export function AlertIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(AlertBody, size, color)} />;
+}
+
+export function TrashIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(TrashBody, size, color)} />;
+}
+
+export function CopyIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(CopyBody, size, color)} />;
+}
+
+export function LinkIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(LinkBody, size, color)} />;
+}
+
+export function PlayIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(PlayBody, size, color)} />;
+}
+
+export function UndoIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(UndoBody, size, color)} />;
 }
 
 /**

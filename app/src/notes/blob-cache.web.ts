@@ -50,9 +50,11 @@ export async function getBlob(hash: string): Promise<CachedBlob | undefined> {
   if (record) return record;
   const trashed = sessionTrash.get(hash);
   if (!trashed) return undefined;
-  sessionTrash.delete(hash);
   const resurrected: CachedBlob = { ...trashed, uploaded: false };
   await putBlob(hash, resurrected.blob, false);
+  // Only once it's stored: the notes and the canvas ask at the same moment,
+  // and the second must find it in one place or the other.
+  sessionTrash.delete(hash);
   return resurrected;
 }
 

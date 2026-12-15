@@ -20,6 +20,18 @@ export function notesSyncUrl(): string | null {
   return null;
 }
 
+/**
+ * Where to ask for a link's preview (its page's title and picture): the sync
+ * server looks it up. Null when unconfigured.
+ */
+export function linkPreviewUrl(link: string): string | null {
+  const sync = notesSyncUrl();
+  return (
+    sync &&
+    `${sync.replace(/^ws/, 'http')}/preview?url=${encodeURIComponent(link)}`
+  );
+}
+
 /** Base URL for blob GET/HEAD/PUT/DELETE (trailing slash), or null. */
 export function blobsBaseUrl(): string | null {
   const raw =

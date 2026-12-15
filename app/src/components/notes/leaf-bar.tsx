@@ -346,6 +346,7 @@ function ViewGlyph({
   );
 }
 
+export const RAIL_WIDTH = 56;
 const BADGE_SIZE = 16;
 
 const styles = StyleSheet.create({
@@ -361,7 +362,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bar: {
-    width: 56,
+    width: RAIL_WIDTH,
   },
   list: {
     alignItems: 'center',

@@ -1,6 +1,9 @@
+import { findLinks } from './links';
+
 /**
  * The small slice of Markdown a card shows formatted: headings, task
- * boxes, bullet and numbered lists, and bold / italic / code inside a line.
+ * boxes, bullet and numbered lists, and bold / italic / code / links inside
+ * a line.
  * Line-based on purpose — every block knows the line it came from, so a
  * tick on the card can be written back into the note's text exactly there.
  */
@@ -10,6 +13,8 @@ export type Inline = {
   bold?: true;
   italic?: true;
   code?: true;
+  /** The address this opens. */
+  link?: string;
 };
 
 export type Block =
@@ -86,8 +91,47 @@ export function parseMarkdown(text: string): Block[] {
 const INLINE =
   /`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*[^*\s])?)\*|_([^_\s](?:[^_]*[^_\s])?)_/g;
 
-/** Bold, italic and code spans within one line; the rest is plain text. */
-export function parseInline(text: string): Inline[] {
+/** Stands in for a link while the emphasis around it is read. */
+const HELD = '\uE000';
+
+/**
+ * Bold, italic and code spans and links within one line; the rest is plain
+ * text. Links are lifted out first, so an address's own `_` and `*` are never
+ * taken for emphasis, and put back into whichever span they fell in.
+ */
+export function parseInline(line: string): Inline[] {
+  const links = line.includes(HELD) ? [] : findLinks(line);
+  if (links.length === 0) return parseEmphasis(line);
+  let text = '';
+  let last = 0;
+  for (const { start, end } of links) {
+    text += line.slice(last, start) + HELD;
+    last = end;
+  }
+  text += line.slice(last);
+  let next = 0;
+  return parseEmphasis(text).flatMap((span): Inline[] => {
+    const parts = span.text.split(HELD);
+    if (span.code) {
+      // Inside code an address is only text: back as it was written.
+      const written = parts.reduce((before, after) => {
+        const { start, end } = links[next++];
+        return before + line.slice(start, end) + after;
+      });
+      return [{ ...span, text: written }];
+    }
+    return parts
+      .flatMap((part, i): Inline[] => {
+        const plain = { ...span, text: part };
+        if (i === 0) return [plain];
+        const { label, url } = links[next++];
+        return [{ ...span, text: label, link: url }, plain];
+      })
+      .filter((part) => part.text !== '');
+  });
+}
+
+function parseEmphasis(text: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const m of text.matchAll(INLINE)) {

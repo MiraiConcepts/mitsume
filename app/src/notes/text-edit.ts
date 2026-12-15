@@ -110,14 +110,11 @@ export function toggleBoxes(
 
 /**
  * The note with a `---` line at the caret, for the store to split there. One
- * newline on either side belongs to the break. A blank note has nothing to
- * break off, so it gives null.
+ * newline on either side belongs to the break. In a blank note it is all
+ * there is: the note then starts a section itself.
  */
-export function breakAt(
-  text: string,
-  { start, end }: Selection
-): string | null {
-  if (text.trim() === '') return null;
+export function breakAt(text: string, { start, end }: Selection): string {
+  if (text.trim() === '') return '---\n';
   const before = text.slice(0, start).replace(/\n$/, '');
   const after = text.slice(end).replace(/^\n/, '');
   return `${before}${before ? '\n' : ''}---\n${after}`;

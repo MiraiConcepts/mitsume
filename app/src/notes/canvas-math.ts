@@ -207,14 +207,15 @@ const slotRect = (col: number, row: number): Rect => ({
   h: SLOT,
 });
 
-/** The middle of every canvas: the logo's slot, never given to a card. */
+/** The middle of every canvas, where the first card goes. */
 export const CENTER_SLOT = slotRect(0, 0);
 
 /**
- * The slots of ring `ring` (1 = the eight around the centre) in fill order:
- * top-middle first, then clockwise.
+ * The slots of ring `ring` (0 = the centre one, 1 = the eight around it) in
+ * fill order: top-middle first, then clockwise.
  */
 export const ringSlots = (ring: number): Rect[] => {
+  if (ring === 0) return [CENTER_SLOT];
   const cells: [number, number][] = [];
   for (let col = -ring; col < ring; col += 1) cells.push([col, -ring]);
   for (let row = -ring; row < ring; row += 1) cells.push([ring, row]);
@@ -234,7 +235,7 @@ export const ringSlots = (ring: number): Rect[] => {
  * card every slot is free.
  */
 export const placeInRings = (others: readonly Rect[]): Rect => {
-  for (let ring = 1; ; ring += 1) {
+  for (let ring = 0; ; ring += 1) {
     const slot = ringSlots(ring).find(
       (rect) => !others.some((other) => overlaps(rect, other))
     );
@@ -255,7 +256,7 @@ export const FIT_MARGIN = 48;
  * The auto-fit camera: centre slot in the middle of the viewport, zoomed to
  * show every card and never less than one ring, at most HOME_ZOOM. Each axis
  * reaches as far out as the farthest card on that side or the other, so the
- * logo stays centred while a wide viewport still uses its width.
+ * middle stays put while a wide viewport still uses its width.
  */
 export const fitCamera = (viewport: Size, items: readonly Rect[]): Camera => {
   let halfW = FIT_MIN_HALF;
@@ -280,12 +281,16 @@ export const FOCUS_ZOOM_MAX = 1;
 /**
  * The camera that brings one card front and centre: its middle in the
  * middle of the viewport, as large as fits with the margin, but never past
- * FOCUS_ZOOM_MAX (a small card isn't blown up to fill a big window).
+ * `most` (a small card isn't blown up to fill a big window).
  */
-export const focusCamera = (viewport: Size, rect: Rect): Camera => {
+export const focusCamera = (
+  viewport: Size,
+  rect: Rect,
+  most: number = FOCUS_ZOOM_MAX
+): Camera => {
   const zoom = clampZoom(
     Math.min(
-      FOCUS_ZOOM_MAX,
+      most,
       (viewport.w - 2 * FIT_MARGIN) / rect.w,
       (viewport.h - 2 * FIT_MARGIN) / rect.h
     )
@@ -300,10 +305,9 @@ export const focusCamera = (viewport: Size, rect: Rect): Camera => {
 /**
  * A card changing height to `h`, and the cards it shoves: like a column
  * layout, everything beyond it in its column moves by the change, so
- * nothing ends up covered. It grows away from the centre — cards above the
- * centre slot's row grow (and push) upward, the rest downward — so the
- * centre slot, which never moves, is never covered either. Shrinking pulls
- * the same cards back.
+ * nothing ends up covered. Cards above the centre slot's row grow (and push)
+ * upward, the rest downward, so the middle row stays where it is. Shrinking
+ * pulls the same cards back.
  */
 export const growCard = (
   card: Rect,
@@ -324,18 +328,121 @@ export const growCard = (
   };
 };
 
+/** Up to the next grid line. */
+const snapUp = (v: number): number => Math.ceil(v / GRID) * GRID;
+
+/** Only settles ties: of places as near the anchor, the one nearer the middle. */
+const CENTER_PULL = 0.01;
+
 /**
- * Where a pasted image lands: the first free ring slot, one slot wide at
- * its own aspect. Taller than square, it shoves its column out of the way
- * just like a text card growing (see growCard).
+ * Where photos pasted together land: one slot wide each at their own aspect,
+ * in a block of a few columns, as near as there is room to `anchor` (the
+ * middle of the canvas without one), on the side of the middle. Nothing is
+ * covered and nothing else moves. Same order as `sizes`.
  */
-export const placeImage = (
-  natural: Size,
-  others: readonly { id: string; rect: Rect }[]
-): { rect: Rect; moves: { id: string; y: number }[] } => {
-  const slot = placeInRings(others.map(({ rect }) => rect));
-  const h = Math.max(1, Math.round((SLOT * natural.h) / natural.w));
-  return h > slot.h
-    ? growCard(slot, h, others)
-    : { rect: { ...slot, h }, moves: [] };
+export const placePhotos = (
+  sizes: readonly Size[],
+  anchor: Rect | null,
+  others: readonly Rect[]
+): Rect[] => {
+  const columns = Math.min(sizes.length, sizes.length > 4 ? 3 : 2);
+  // Each photo goes to the shortest column so far; tops stay on the grid.
+  const heights = Array.from({ length: columns }, () => 0);
+  const block = sizes.map((size): Rect => {
+    const column = heights.indexOf(Math.min(...heights));
+    const y = heights[column];
+    const h = Math.max(1, Math.round((SLOT * size.h) / size.w));
+    heights[column] += snapUp(h) + GRID;
+    return { x: column * SLOT_PITCH, y, w: SLOT, h };
+  });
+  const w = columns * SLOT_PITCH - GRID;
+  const h = Math.max(...heights) - GRID;
+  const target = anchor ?? { x: -w / 2, y: -h / 2 };
+  // A cell of air on every side.
+  const free = (x: number, y: number) =>
+    !others.some((other) =>
+      overlaps(
+        { x: x - GRID, y: y - GRID, w: w + 2 * GRID, h: h + 2 * GRID },
+        other
+      )
+    );
+
+  // Columns keep to the slots', rows to the grid. Look wider until there is
+  // room: past the farthest card there always is.
+  for (let reach = 2 * SLOT_PITCH; ; reach *= 2) {
+    let best: { x: number; y: number } | null = null;
+    let least = Infinity;
+    const left = Math.ceil((target.x - reach + SLOT / 2) / SLOT_PITCH);
+    const right = Math.floor((target.x + reach + SLOT / 2) / SLOT_PITCH);
+    const bottom = target.y + reach;
+    for (let col = left; col <= right; col += 1) {
+      const x = col * SLOT_PITCH - SLOT / 2;
+      for (let y = snapUp(target.y - reach); y <= bottom; y += GRID) {
+        const cost =
+          Math.hypot(x - target.x, y - target.y) +
+          CENTER_PULL * Math.hypot(x + w / 2, y + h / 2);
+        if (cost >= least || !free(x, y)) continue;
+        least = cost;
+        best = { x, y };
+      }
+    }
+    if (best) {
+      const { x, y } = best;
+      return block.map((rect) => ({ ...rect, x: rect.x + x, y: rect.y + y }));
+    }
+  }
+};
+
+/** The smallest rect around all of them; null when there are none. */
+export const boundsOf = (rects: readonly Rect[]): Rect | null => {
+  if (rects.length === 0) return null;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return {
+    x,
+    y,
+    w: Math.max(...rects.map((r) => r.x + r.w)) - x,
+    h: Math.max(...rects.map((r) => r.y + r.h)) - y,
+  };
+};
+
+/** Whether all of `rect` is on screen. */
+export const inView = (camera: Camera, viewport: Size, rect: Rect): boolean => {
+  const { x, y } = worldToScreen(camera, rect);
+  return (
+    x >= 0 &&
+    y >= 0 &&
+    x + rect.w * camera.zoom <= viewport.w &&
+    y + rect.h * camera.zoom <= viewport.h
+  );
+};
+
+/** A video card's width: two slots and the gap between them. */
+export const WIDE = SLOT_PITCH + SLOT;
+
+/**
+ * Where a card goes when it becomes `size`, larger than it was: it grows
+ * right, left, or the same ways upward, if that covers no other card, and
+ * moves to the first free place out from the centre if it can't.
+ */
+export const enlargeCard = (
+  card: Rect,
+  { w, h }: Size,
+  others: readonly Rect[]
+): Rect => {
+  const free = (rect: Rect) => !others.some((other) => overlaps(rect, other));
+  const left = card.x + card.w - w;
+  // Up to the grid line, so the top edge lands on one like every card's.
+  const up = Math.floor((card.y + card.h - h) / GRID) * GRID;
+  const grown = [
+    { x: card.x, y: card.y, w, h },
+    { x: left, y: card.y, w, h },
+    { x: card.x, y: up, w, h },
+    { x: left, y: up, w, h },
+  ].find(free);
+  if (grown) return grown;
+  for (let ring = 0; ; ring += 1) {
+    const slot = ringSlots(ring).find(({ x, y }) => free({ x, y, w, h }));
+    if (slot) return { x: slot.x, y: slot.y, w, h };
+  }
 };

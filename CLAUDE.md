@@ -7,8 +7,11 @@ store for pasted images). Targets web + Android (Obtainium) — no iOS.
 The unit of content is a **leaf**: notes (left) and an image canvas (right)
 that are two views of the same **chunks**. Every chunk is a card: a text
 chunk is a text card, an image chunk an image card. Typing `---` on its own
-line splits a chunk; Backspace at a chunk's start merges it up; deleting a
-card deletes its chunk. Moving a card never changes the notes order (a
+line splits a chunk and starts a section; Backspace at a chunk's start merges
+it up; deleting a
+card deletes its chunk. The notes are one section until a
+break; a section's photos share one masonry gallery, and taking a photo out of
+the notes keeps its card. Moving a card never changes the notes order (a
 separate per-leaf root array, `chunks:<leafId>`). The rail on the far left
 switches, adds (+, icon picker), reorders (mouse drag, web only) and deletes
 (right-click / Android long-press, confirmed, never the last one) leaves. In

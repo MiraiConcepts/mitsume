@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { AccentColor } from '@/constants/theme';
+import { ThemedText } from '@/components/themed-text';
+import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
 
 import type { Corner, Rect } from '@/notes/canvas-math';
 import type { SettleRect } from './settle';
@@ -40,6 +41,7 @@ export function SelectionChrome({
   onResizeBy,
   onEnd,
   onCancel,
+  action,
 }: {
   rect: Rect;
   settling: boolean;
@@ -51,6 +53,8 @@ export function SelectionChrome({
   onResizeBy: (corner: Corner, changeX: number) => void;
   onEnd: () => void;
   onCancel: () => void;
+  /** Something to do with the card, as a button in its corner. */
+  action?: { label: string; onPress: () => void };
 }) {
   const animated = useAnimatedStyle(() => {
     const z = zoom.value;
@@ -80,6 +84,19 @@ export function SelectionChrome({
           onCancel={onCancel}
         />
       ))}
+      {action && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={action.onPress}
+          focusable={false}
+          hitSlop={Spacing.one}
+          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        >
+          <ThemedText type="small" numberOfLines={1} style={styles.actionLabel}>
+            {action.label}
+          </ThemedText>
+        </Pressable>
+      )}
     </Animated.View>
   );
 }
@@ -149,5 +166,21 @@ const styles = StyleSheet.create({
     width: HANDLE_SIZE,
     height: HANDLE_SIZE,
     backgroundColor: AccentColor,
+  },
+  // Inside the border: Android gives no touches to what sticks out.
+  action: {
+    position: 'absolute',
+    top: Spacing.two,
+    left: Spacing.two,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.half,
+    borderRadius: Spacing.one,
+    backgroundColor: AccentColor,
+  },
+  actionLabel: {
+    color: OnAccentColor,
+  },
+  pressed: {
+    opacity: 0.7,
   },
 });
