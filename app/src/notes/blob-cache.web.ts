@@ -1,5 +1,7 @@
 import { openDB, type IDBPDatabase } from 'idb';
 
+import { LOCAL_STORE } from '@/config';
+
 /**
  * Local blob cache + upload queue in one IndexedDB store, keyed by SHA-256.
  * `uploaded: false` IS the pending-upload queue — one store means the queue
@@ -9,7 +11,7 @@ import { openDB, type IDBPDatabase } from 'idb';
 
 export type CachedBlob = { blob: Blob; uploaded: boolean; createdAt: number };
 
-const DB_NAME = 'mitsume-blobs';
+const DB_NAME = `${LOCAL_STORE}-blobs`;
 const STORE = 'blobs';
 
 let dbPromise: Promise<IDBPDatabase> | null = null;

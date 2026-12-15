@@ -1,4 +1,7 @@
 import { IndexeddbPersistence } from 'y-indexeddb';
+
+import { LOCAL_STORE } from '@/config';
+
 import type * as Y from 'yjs';
 
 /**
@@ -7,6 +10,6 @@ import type * as Y from 'yjs';
  * (and to keep the default-canvas seed from racing the loaded state).
  */
 export function attachLocalPersistence(doc: Y.Doc): Promise<void> {
-  const provider = new IndexeddbPersistence('mitsume-notes', doc);
+  const provider = new IndexeddbPersistence(`${LOCAL_STORE}-notes`, doc);
   return provider.whenSynced.then(() => undefined);
 }

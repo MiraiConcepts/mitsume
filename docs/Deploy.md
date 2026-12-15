@@ -129,12 +129,15 @@ Shipped as its own pipeline: CI builds the APK unsigned, signing + publishing
 happen locally, Obtainium tracks the GitHub Releases feed. Full flow in
 `docs/Release.md`.
 
-Note that CI bakes no `EXPO_PUBLIC_SYNC_URL`/`EXPO_PUBLIC_BLOBS_URL`, so the
-Android notes are **local-only** (saved in the app's storage, not synced). Web derives both from the
-page origin and is unaffected. See `app/.env.example`.
+CI bakes the server's address into the APK, from the Actions variable
+`MITSUME_HOST` (`<host>:<port>`, see `.github/workflows/android-apk.yml`); the
+build stops without it. Web derives it from the page origin. The development
+builds reach the same server through the dev proxy
+(`tooling/dev-proxy/Caddyfile`), so all of them show the same notes.
 
-## Local web dev (same-origin without Docker)
+## Local web dev
 
 Use `tooling/dev-proxy/Caddyfile` (see its header comment): Metro on `:9990`
-plus a local notes backend (sync + blobs containers built from `server/`) under
-`http://localhost:4100/sync` and `/blobs/`.
+under `http://localhost:4100`, with the production notes at `/production/` and a
+local backend (sync + blobs containers built from `server/`) at `/sync` and
+`/blobs/`.

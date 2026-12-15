@@ -47,11 +47,14 @@ helper scripts.
 - Always `cd app/` first, then plain `bun run web:proxy` — NOT `--bun`
   (breaks file watching → stale bundles; found 2026-07-12). Edits then ship on
   save; only metro.config.js changes need a Metro restart.
-- Browse the dockerized dev proxy at `http://localhost:4100` (which serves
-  `/sync` and `/blobs/` same-origin), NOT Metro's `:9990` directly. Start it
-  from `tooling/dev-proxy/`: `docker compose up -d`. No `.env` needed — both
-  services are authless and built locally from `server/`. Docker runtime is
-  colima.
+- Browse the dockerized dev proxy at `http://localhost:4100`, NOT Metro's
+  `:9990` directly. **The dev app there uses the production notes** (through
+  `/production/`, which the proxy passes on); so does the phone's, with
+  `adb reverse tcp:4100 tcp:4100`. Never run tests against it: opened at
+  `:9990` the app has no backend and keeps to itself. Start the proxy from
+  `tooling/dev-proxy/`: `docker compose up -d`; `production.env` there (not in
+  git) holds `MITSUME_ORIGIN`. It also runs a local backend from `server/` at
+  `/sync` and `/blobs/`, for trying out the server. Docker runtime is colima.
 - Android hot reload: plain `bun run android:dev` — do NOT add `--bun`. The
   Gradle steps shell out to `node` (expo autolinking, entry resolution), and
   `--bun` breaks the build in ~3s at `settings.gradle`.
@@ -79,10 +82,10 @@ helper scripts.
 - **The sync and blob volumes are the only copy of your notes.** The app is
   local-first, so a device holds a replica, not the archive. Backups cover
   `MITSUME_SYNC_VOLUME` and `MITSUME_BLOBS_VOLUME`.
-- **Android does not sync.** No `EXPO_PUBLIC_SYNC_URL`/`_BLOBS_URL` is baked, so
-  the APK's notes live only in its own storage (`notes/persistence.ts`) and go
-  with an uninstall. Web derives both from the page origin. Fix by
-  setting them in `.github/workflows/android-apk.yml`.
+- **Every app shares the production notes**, development builds included. Web
+  derives the server from the page origin; the APK has it baked in from the
+  Actions variable `MITSUME_HOST`, and off the tailnet keeps working from its
+  own copy (`notes/persistence.ts`) until it can sync.
 - Rounded UI is 4px (`Spacing.one`).
 - Port 8080 on this Mac belongs to an unrelated dev server; mitsume's dev proxy
   is fixed at 4100 and hitome's at 4000, so both run side by side.

@@ -1,6 +1,8 @@
 import { File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
+import { LOCAL_STORE } from '@/config';
+
 import { loadDoc } from './doc-file';
 
 import type { Slot } from './doc-file';
@@ -24,8 +26,8 @@ const fileSlot = (name: string): Slot => {
  */
 export async function attachLocalPersistence(doc: Y.Doc): Promise<void> {
   const save = loadDoc(doc, [
-    fileSlot('mitsume-notes-a.bin'),
-    fileSlot('mitsume-notes-b.bin'),
+    fileSlot(`${LOCAL_STORE}-notes-a.bin`),
+    fileSlot(`${LOCAL_STORE}-notes-b.bin`),
   ]);
 
   let timer: ReturnType<typeof setTimeout> | null = null;

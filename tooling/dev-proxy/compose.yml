@@ -1,6 +1,6 @@
 # Local same-origin dev proxy (see Caddyfile header for usage), plus a local
-# notes backend (sync + blobs, built from server/) so web dev exercises the
-# real sync/blob flow. Dev notes data lives in the named volumes below —
+# notes backend (sync + blobs, built from server/) for trying out the server;
+# the dev app itself uses the production one. The local one's data lives in the named volumes below —
 # `docker compose down -v` wipes it.
 # `docker compose` derives its project name from this directory, which is called
 # dev-proxy in hitome too — without an explicit name, bringing one up destroys
@@ -16,6 +16,9 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./brand:/srv/brand:ro
+    env_file:
+      - path: production.env
+        required: false
     extra_hosts:
       # Lets the container reach the Mac (Metro on :9990); works on colima and
       # Docker Desktop alike.

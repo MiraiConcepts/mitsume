@@ -9,7 +9,11 @@ node_modules/
 
 # Local env files
 tooling/dev-proxy/.env
+tooling/dev-proxy/production.env
 tooling/android-builder/.env
+
+# Copies of the notes
+.backups/
 
 # Built APKs (attached to GitHub Releases, not committed)
 dist-apk/

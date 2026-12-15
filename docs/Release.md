@@ -17,12 +17,11 @@
   the signing keystore never leaves the maintainer's machine.**
   (Memoka precedent signed in CI via `KEYSTORE_BASE64` secret; mitsume deliberately
   keeps key custody local.)
-- **No baked server URL.** Web derives `/sync` and `/blobs/` from the page origin;
-  an APK has none, so Android notes are **local-only**: saved in the app's own
-  storage, gone if it is uninstalled, and not synced. Setting
-  `EXPO_PUBLIC_SYNC_URL`/`EXPO_PUBLIC_BLOBS_URL` in the APK workflow would change that,
-  and the ts.net hostname is public-by-decision if you do (already exposed via
-  Certificate Transparency, unreachable off-tailnet; Funnel off).
+- **Baked server URL** (2026-12-16; before, Android notes stayed on the phone). Web
+  derives `/sync` and `/blobs/` from the page origin; an APK has none, so CI bakes it
+  in from the Actions variable `MITSUME_HOST`. The address can be read out of the
+  public APK, which is fine: it is in Certificate Transparency already and unreachable
+  off-tailnet (Funnel off).
 - **Signing keystore**: `~/.mitsume-keys/` (`release.keystore` + `keystore.properties`),
   NEVER in git. ⚠️ **Back it up** — Android only installs updates signed by the same
   key; losing it means uninstall/reinstall + Obtainium re-add.

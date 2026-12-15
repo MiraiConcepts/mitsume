@@ -5,19 +5,39 @@
 # services behind ONE local origin, exactly like production:
 #
 #   http://localhost:4100/        → Metro dev server on the host (incl. HMR websocket)
-#   http://localhost:4100/sync/*  → local mitsume-sync (notes doc sync, websocket)
-#   http://localhost:4100/blobs/* → local mitsume-blobs (pasted-image bytes)
+#   http://localhost:4100/production/* → the REAL notes (/sync and /blobs/ there);
+#                                   what the dev app uses, as every mitsume does
+#   http://localhost:4100/sync/*  → local mitsume-sync, for trying out the server
+#   http://localhost:4100/blobs/* → local mitsume-blobs, likewise
 #
 # Usage:
 #   docker compose -f tooling/dev-proxy/compose.yml up -d      # start
 #   docker compose -f tooling/dev-proxy/compose.yml down       # stop (removes container)
 #
-# No .env needed: both services are authless and built locally from server/.
+# production.env (not in git) says where the real one is:
+#   MITSUME_ORIGIN=https://<host>:<port>
+# Without it the dev app works on its own. The services are all authless.
 # (The calendar's Radicale credentials used to live here; that moved to hitome.)
 #
-# app/.env needs nothing for web — /sync and /blobs/ resolve against the page origin.
+# app/.env needs nothing: the dev app knows this proxy (app/src/config.ts).
 
 :4100 {
+	# The real notes. The server only takes its own page, going by Origin, so
+	# that is rewritten; which leaves it to this proxy to keep other sites out.
+	@production path /production/sync /production/sync/* /production/blobs/*
+	handle @production {
+		@elsewhere {
+			header Origin *
+			not header Origin http://localhost:4100
+		}
+		respond @elsewhere 403
+		uri strip_prefix /production
+		reverse_proxy {$MITSUME_ORIGIN:http://localhost:1} {
+			header_up Host {upstream_hostport}
+			header_up Origin {$MITSUME_ORIGIN:http://localhost:1}
+		}
+	}
+
 	# Notes backend, same-origin like production (see docs/Deploy.md). The ws
 	# client connects to bare /sync (no trailing slash), which handle_path
 	# /sync/* would NOT match — hence the explicit two-form matcher.
