@@ -15,6 +15,12 @@ export const CheckboxBody =
 export const BreakBody =
   '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h17M6 4v2.5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4M6 20v-2.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2V20"/></g>';
 
+// Drawn to match, for the canvas's zoom control.
+export const MinusBody =
+  '<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M6.5 12h11"/>';
+export const PlusBody =
+  '<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M6.5 12h11M12 6.5v11"/>';
+
 // For the toasts: Tabler icons (https://tabler.io/icons), as in hitome's.
 export const CheckBody =
   '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 12l5 5L20 7"/>';

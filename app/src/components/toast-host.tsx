@@ -1,9 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 
 import { AlertIcon, CheckIcon, TrashIcon, UndoIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { AccentColor, Colors, DangerColor, Spacing } from '@/constants/theme';
 import {
@@ -90,17 +91,17 @@ function ToastBar({ toast }: { toast: Toast }) {
               <DashedLine vertical weight={1} dash={3} color={RULE} />
             </View>
           </View>
-          <Pressable
-            accessibilityRole="button"
+          <Tap
             accessibilityLabel={action.label}
+            hover={false}
             onPress={() => {
               dismissToast();
               action.onPress();
             }}
-            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+            style={styles.action}
           >
             <UndoIcon size={ICON_SIZE} color={AccentColor} />
-          </Pressable>
+          </Tap>
         </>
       )}
     </Animated.View>
@@ -182,8 +183,5 @@ const styles = StyleSheet.create({
     minWidth: 48,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });

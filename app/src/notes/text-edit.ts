@@ -162,6 +162,67 @@ export function expandBox(text: string, caret: number): TextState | null {
   };
 }
 
+/** How far into a line its box goes, the space after it too; 0 without one. */
+const boxLength = (line: string): number => BOX.exec(line)?.[0].length ?? 0;
+
+const lineAt = (text: string, from: number): string => {
+  const to = text.indexOf('\n', from);
+  return text.slice(from, to === -1 ? text.length : to);
+};
+
+/** Where the writing starts in a note: after the box, if it begins with one. */
+export const textStart = (text: string): number => boxLength(lineAt(text, 0));
+
+/** Backspace right after a task's box takes the box off, else null. */
+export function removeBox(text: string, caret: number): TextState | null {
+  const from = lineStart(text, caret);
+  const line = lineAt(text, from);
+  const length = boxLength(line);
+  if (length === 0 || caret !== from + length) return null;
+  const at = from + (/^\s*/.exec(line)?.[0].length ?? 0);
+  return { text: text.slice(0, at) + text.slice(caret), start: at, end: at };
+}
+
+/**
+ * Where a caret that went `from` one spot `to` another belongs when boxes are
+ * drawn over their `- [ ]`: never inside one, but after it, or stepping back
+ * out of one, at the end of the line above.
+ */
+export function outsideBox(text: string, from: number, to: number): number {
+  const start = lineStart(text, to);
+  const end = start + boxLength(lineAt(text, start));
+  if (to >= end) return to;
+  return from === end && to === end - 1 && start > 0 ? start - 1 : end;
+}
+
+export type TaskLine = {
+  line: string;
+  task: {
+    indent: string;
+    /** The `- [ ]` itself. */
+    marker: string;
+    checked: boolean;
+    label: string;
+  } | null;
+};
+
+/** A note's lines down to its last task; none when it has no tasks. */
+export function taskLines(text: string): TaskLine[] {
+  const lines = text.split('\n').map((line): TaskLine => {
+    const m = /^(\s*)([-*+]\s+\[([ xX])\])(?:\s+(.*))?$/.exec(line);
+    return {
+      line,
+      task: m && {
+        indent: m[1],
+        marker: m[2],
+        checked: m[3] !== ' ',
+        label: m[4] ?? '',
+      },
+    };
+  });
+  return lines.slice(0, lines.findLastIndex(({ task }) => task) + 1);
+}
+
 /** What a key does beyond typing its character, or null. */
 export function assistKey(
   key: string,
@@ -170,12 +231,13 @@ export function assistKey(
 ): TextState | null {
   if (key === 'Enter') return continueList(text, caret);
   if (key === ' ') return expandBox(text, caret);
+  if (key === 'Backspace') return removeBox(text, caret);
   return null;
 }
 
 /**
  * `assistKey` for a field that only reports its new value (Android): works
- * out whether the change was one Enter or Space. `caret` is the last one
+ * out whether the change was one Enter, Space or Backspace. `caret` is the last one
  * known; the text alone can't place an Enter typed next to another newline.
  */
 export function assistChange(
@@ -184,6 +246,8 @@ export function assistChange(
   caret: number | null
 ): TextState | null {
   const { index, removed, inserted } = diffEdit(prev, next);
+  if (removed === 1 && inserted === '')
+    return assistKey('Backspace', prev, index + 1);
   if (removed > 0 || (inserted !== '\n' && inserted !== ' ')) return null;
   const fits =
     caret !== null &&

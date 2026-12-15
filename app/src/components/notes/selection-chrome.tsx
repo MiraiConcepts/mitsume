@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
+import { webCursor } from '@/utils/web-cursor';
 
 import type { Corner, Rect } from '@/notes/canvas-math';
 import type { SettleRect } from './settle';
@@ -19,9 +21,6 @@ const HANDLE_HIT_SLOP = 10;
 const BORDER_WIDTH = 2;
 
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
-
-const webCursor = (cursor: string): ViewStyle | undefined =>
-  Platform.OS === 'web' ? ({ cursor } as unknown as ViewStyle) : undefined;
 
 /**
  * Selection border + corner resize handles, positioned in SCREEN space
@@ -85,17 +84,17 @@ export function SelectionChrome({
         />
       ))}
       {action && (
-        <Pressable
-          accessibilityRole="button"
+        <Tap
           onPress={action.onPress}
+          hover={false}
           focusable={false}
           hitSlop={Spacing.one}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          style={styles.action}
         >
           <ThemedText type="small" numberOfLines={1} style={styles.actionLabel}>
             {action.label}
           </ThemedText>
-        </Pressable>
+        </Tap>
       )}
     </Animated.View>
   );
@@ -179,8 +178,5 @@ const styles = StyleSheet.create({
   },
   actionLabel: {
     color: OnAccentColor,
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });

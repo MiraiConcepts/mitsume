@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BreakIcon, CheckboxIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { VersionBadge } from '@/components/version-badge';
@@ -10,57 +10,78 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 import { SHORTCUT_LABELS, useShortcuts } from './use-shortcuts';
+import { ViewSwitch } from './view-switch';
 
 import type { EditorHub } from './editor-hub';
+import type { LeafView } from '@/notes/viewport-memory';
 import type { ReactNode } from 'react';
 
 /**
- * The legend across the foot of the window: what you can do to the note
- * you're typing in, and the keys for it. Pressing one does it too, as a phone
- * has no such keys.
+ * The bar across the foot of the window: what you can do to the note you're
+ * typing in. On a wide screen it is a legend, each with the keys for it. On a
+ * narrow one (`switcher` given) they are buttons, as a phone has no such
+ * keys, beside the switch between the leaf's notes and its canvas.
  */
-export function ShortcutBar({ hub }: { hub: EditorHub }) {
+export function ShortcutBar({
+  hub,
+  keyboard,
+  switcher,
+}: {
+  hub: EditorHub;
+  /** The on-screen keyboard is up: it covers the navigation bar, so there is
+   * nothing below the bar to clear. */
+  keyboard: boolean;
+  switcher?: { view: LeafView; onView: (view: LeafView) => void };
+}) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   useShortcuts(hub);
-  // The keyboard covers the navigation bar, so there is nothing to clear.
-  const [keyboard, setKeyboard] = useState(false);
-  useEffect(() => {
-    const subs = [
-      Keyboard.addListener('keyboardDidShow', () => setKeyboard(true)),
-      Keyboard.addListener('keyboardDidHide', () => setKeyboard(false)),
-    ];
-    return () => subs.forEach((sub) => sub?.remove());
-  }, []);
+  const compact = switcher !== undefined;
 
+  const entries = (
+    <>
+      <Entry
+        label="Checkbox"
+        keys={compact ? undefined : SHORTCUT_LABELS.box}
+        onPress={() => hub.press(hub.toggleBox)}
+      >
+        <CheckboxIcon size={compact ? 24 : 20} color={theme.textSecondary} />
+      </Entry>
+      <Entry
+        label="New card"
+        keys={compact ? undefined : SHORTCUT_LABELS.break}
+        onPress={() => hub.press(hub.insertBreak)}
+      >
+        <BreakIcon size={compact ? 24 : 20} color={theme.textSecondary} />
+      </Entry>
+    </>
+  );
   return (
     <ThemedView
       type="backgroundElement"
       style={[
         styles.bar,
+        compact && styles.compact,
         {
-          borderTopColor: theme.backgroundSelected,
+          borderTopColor: theme.border,
           paddingBottom: Spacing.two + (keyboard ? 0 : insets.bottom),
           paddingLeft: Spacing.three + insets.left,
           paddingRight: Spacing.two + insets.right,
         },
       ]}
     >
-      <Entry
-        label="Checkbox"
-        keys={SHORTCUT_LABELS.box}
-        onPress={() => hub.press(hub.toggleBox)}
-      >
-        <CheckboxIcon size={20} color={theme.textSecondary} />
-      </Entry>
-      <Entry
-        label="New card"
-        keys={SHORTCUT_LABELS.break}
-        onPress={() => hub.press(hub.insertBreak)}
-      >
-        <BreakIcon size={20} color={theme.textSecondary} />
-      </Entry>
-      <View style={styles.space} />
+      {switcher ? (
+        <>
+          <ViewSwitch {...switcher} />
+          <View style={styles.space} />
+          {entries}
+        </>
+      ) : (
+        <>
+          {entries}
+          <View style={styles.space} />
+        </>
+      )}
       <VersionBadge />
     </ThemedView>
   );
@@ -73,28 +94,32 @@ function Entry({
   children,
 }: {
   label: string;
-  keys: string;
+  /** The keys for it; without them it is just its icon, as a button. */
+  keys?: string;
   onPress: () => void;
   children: ReactNode;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Tap
       accessibilityLabel={label}
       onPress={onPress}
       focusable={false}
       hitSlop={Spacing.two}
       {...keepFocus}
-      style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
+      style={keys ? styles.entry : styles.iconEntry}
     >
       {children}
-      <ThemedText type="small" themeColor="textSecondary">
-        {label}
-      </ThemedText>
-      <ThemedView type="backgroundSelected" style={styles.keys}>
-        <ThemedText type="small">{keys}</ThemedText>
-      </ThemedView>
-    </Pressable>
+      {keys && (
+        <>
+          <ThemedText type="small" themeColor="textSecondary">
+            {label}
+          </ThemedText>
+          <ThemedView type="backgroundSelected" style={styles.keys}>
+            <ThemedText type="small">{keys}</ThemedText>
+          </ThemedView>
+        </>
+      )}
+    </Tap>
   );
 }
 
@@ -109,17 +134,27 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.four,
+    gap: Spacing.three,
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: Spacing.two,
   },
-  pressed: {
-    opacity: 0.5,
+  compact: {
+    gap: Spacing.two,
   },
   entry: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+    borderRadius: Spacing.one,
+    paddingVertical: Spacing.half,
+    paddingHorizontal: Spacing.one,
+  },
+  iconEntry: {
+    width: 40,
+    height: 36,
+    borderRadius: Spacing.one,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   keys: {
     borderRadius: Spacing.one,

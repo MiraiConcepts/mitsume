@@ -1,11 +1,11 @@
 import { useEffect, useImperativeHandle, useRef } from 'react';
 import { Platform, TextInput } from 'react-native';
 
-import { assistChange, assistKey } from '@/notes/text-edit';
+import { assistChange, assistKey, outsideBox } from '@/notes/text-edit';
 
 import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
-import { caretOf } from './field-caret';
+import { caretOf, setCaret } from './field-caret';
 
 import type { Selection } from '@/notes/text-edit';
 import type { Ref } from 'react';
@@ -24,11 +24,14 @@ export function NoteInput({
   onSelectionChange,
   onFocus,
   onBlur,
+  boxed = false,
   ...props
 }: Omit<TextInputProps, 'value' | 'onChangeText'> & {
   ref?: Ref<TextInput>;
   value: string;
   onChangeText: (text: string) => void;
+  /** Boxes are drawn over the `- [ ]`s, so the caret stays out of those. */
+  boxed?: boolean;
 }) {
   const hub = useEditorHub();
   const field = useRef<TextInput>(null);
@@ -55,6 +58,18 @@ export function NoteInput({
     if (input.isFocused()) hub.focused(input);
     return unregister;
   }, [hub]);
+
+  const settled = useRef(0);
+  const keepOutOfBoxes = () => {
+    const at = caretOf(field.current) ?? caret.current;
+    if (!field.current || !at || at.start !== at.end) return;
+    // On web the field is ahead of what has been rendered.
+    const { value: typed } = field.current as unknown as { value?: string };
+    const text = typed ?? live.current.value;
+    const to = outsideBox(text, settled.current, at.start);
+    settled.current = to;
+    if (to !== at.start) setCaret(field.current, to);
+  };
 
   const onChange = (next: string) => {
     const assisted =
@@ -98,6 +113,10 @@ export function NoteInput({
       onSelectionChange={(e) => {
         caret.current = e.nativeEvent.selection;
         onSelectionChange?.(e);
+        if (!boxed) return;
+        // Android tells before the text the caret is in has come through.
+        if (Platform.OS === 'web') keepOutOfBoxes();
+        else requestAnimationFrame(keepOutOfBoxes);
       }}
       onFocus={(e) => {
         if (field.current) hub.focused(field.current);

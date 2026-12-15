@@ -9,13 +9,13 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { ThemedView } from '@/components/themed-view';
-import { Fonts, Spacing } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { Fonts, PlaceholderColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { GRID } from '@/notes/canvas-math';
 import { soleLink, videoOf } from '@/notes/links';
 import { isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
+import { webCursor } from '@/utils/web-cursor';
 
 import { CardMarkdown } from './card-markdown';
 import { setCaret } from './field-caret';
@@ -30,9 +30,6 @@ import type { SharedValue } from 'react-native-reanimated';
 import type { TextInput, TextStyle, ViewStyle } from 'react-native';
 
 const DRAG_MIN_DISTANCE = 2;
-
-const webCursor = (cursor: string): ViewStyle | undefined =>
-  Platform.OS === 'web' ? ({ cursor } as unknown as ViewStyle) : undefined;
 
 /**
  * One card on the canvas — an image, or a text chunk of the notes —
@@ -178,10 +175,17 @@ export function CanvasItem({
 
 function ImageCard({ hash }: { hash: string }) {
   const url = useBlobUrl(hash);
-  return url ? (
-    <Image source={{ uri: url }} style={styles.image} contentFit="fill" />
-  ) : (
-    <Animated.View style={styles.placeholder} />
+  const theme = useTheme();
+  return (
+    <View style={styles.imageCard}>
+      {url ? (
+        <Image source={{ uri: url }} style={styles.image} contentFit="fill" />
+      ) : (
+        <View style={styles.placeholder} />
+      )}
+      {/* Over the picture, so a pale one still has an edge on a pale canvas. */}
+      <View style={[styles.imageEdge, { borderColor: theme.border }]} />
+    </View>
   );
 }
 
@@ -190,7 +194,6 @@ const FONT_SIZE = 25;
 const LINE_HEIGHT = 1.4;
 const CARD_PADDING = Spacing.two + Spacing.one;
 const CARD_BORDER = StyleSheet.hairlineWidth;
-const DARK_CARD_BORDER = 'rgba(255,255,255,0.08)';
 
 /**
  * The height a text card needs for text `textHeight` tall: never less than
@@ -236,9 +239,6 @@ function TextCard({
   const link = useMemo(() => soleLink(text), [text]);
   const video = useMemo(() => link && videoOf(link), [link]);
   const theme = useTheme();
-  // In dark mode the element surface is black, a hole in the canvas; cards
-  // sit a step above it instead, as they do in light mode.
-  const dark = useColorScheme() === 'dark';
   const measure = (e: { nativeEvent: { layout: { height: number } } }) => {
     // Square at least; a video's card keeps its shape while you edit the link.
     const least = video ? videoSize(width).h : width;
@@ -247,11 +247,11 @@ function TextCard({
   };
   return (
     <ThemedView
-      type={dark ? 'backgroundSelected' : 'backgroundElement'}
+      type="backgroundElement"
       style={[
         styles.textCard,
         !editing && link && styles.linkCard,
-        { borderColor: dark ? DARK_CARD_BORDER : theme.backgroundSelected },
+        { borderColor: theme.border },
       ]}
     >
       {editing ? (
@@ -359,6 +359,18 @@ const styles = StyleSheet.create({
     top: 0,
     transformOrigin: 'top left',
   },
+  imageCard: {
+    width: '100%',
+    height: '100%',
+    overflow: 'hidden',
+    borderRadius: Spacing.one,
+    pointerEvents: 'none',
+  },
+  imageEdge: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: Spacing.one,
+    borderWidth: CARD_BORDER,
+  },
   image: {
     width: '100%',
     height: '100%',
@@ -407,7 +419,7 @@ const styles = StyleSheet.create({
   placeholder: {
     width: '100%',
     height: '100%',
-    backgroundColor: 'rgba(128,128,128,0.15)',
+    backgroundColor: PlaceholderColor,
     pointerEvents: 'none',
   },
 });

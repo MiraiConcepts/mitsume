@@ -10,20 +10,25 @@ import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
+    text: '#15141A',
+    background: '#FFFFFF',
+    /** Chrome and cards: the rail, the bars, a text card. */
+    backgroundElement: '#F4F4F7',
+    /** A step further: hover, key caps, the canvas's dots. */
+    backgroundSelected: '#E6E7EC',
+    /** Hairlines: dividers, and the edge of a card or a photo. */
+    border: '#E1E2E8',
     textSecondary: '#60646C',
     /** Tappable text (Firefox brand blue; lightened in dark for legibility). */
     link: '#0060E0',
   },
   dark: {
-    text: '#ffffff',
+    text: '#F4F4F6',
     background: '#1C1B22',
-    backgroundElement: '#000000',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    backgroundElement: '#26252E',
+    backgroundSelected: '#35343F',
+    border: '#34333D',
+    textSecondary: '#A8ABB3',
     link: '#5B9DFF',
   },
 } as const;
@@ -76,3 +81,9 @@ export const AccentColor = '#FFBD4F';
 export const OnAccentColor = '#000000';
 /** Destructive actions (Delete). The palette's red, as in hitome. */
 export const DangerColor = '#FF505F';
+/** The accent as a wash: a selected section of the notes. */
+export const AccentTint = 'rgba(255,189,79,0.3)';
+/** Where a picture will be, until it has loaded. */
+export const PlaceholderColor = 'rgba(128,128,128,0.15)';
+/** Behind a dialog. */
+export const ScrimColor = 'rgba(0,0,0,0.5)';

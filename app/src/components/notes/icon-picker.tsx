@@ -1,11 +1,13 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { LeafIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { LeafIconBodies } from '@/constants/icon-paths';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+
+import { Dialog } from './dialog';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 
@@ -29,71 +31,36 @@ export function IconPicker({
   const theme = useTheme();
   if (!visible) return null;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <ThemedView type="backgroundElement" style={styles.card}>
-          <ThemedText type="smallBold">New leaf</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Pick an icon for it.
-          </ThemedText>
-          <View style={styles.grid}>
-            {ICONS.map((name) => (
-              <Pressable
-                key={name}
-                onPress={() => onPick(name)}
-                style={({ pressed }) => pressed && styles.pressed}
-              >
-                <View
-                  style={[styles.cell, { borderColor: theme.textSecondary }]}
-                >
-                  <LeafIcon
-                    name={name}
-                    size={ICON_SIZE}
-                    color={theme.textSecondary}
-                  />
-                </View>
-              </Pressable>
-            ))}
-          </View>
-          <Pressable
-            onPress={onClose}
-            style={({ pressed }) => pressed && styles.pressed}
+    <Dialog title="New leaf" message="Pick an icon for it." onClose={onClose}>
+      <View style={styles.grid}>
+        {ICONS.map((name) => (
+          <Tap
+            key={name}
+            accessibilityLabel={name}
+            onPress={() => onPick(name)}
+            style={[styles.cell, { borderColor: theme.backgroundSelected }]}
           >
-            <ThemedText
-              type="small"
-              themeColor="textSecondary"
-              style={styles.cancel}
-            >
-              Cancel
-            </ThemedText>
-          </Pressable>
-        </ThemedView>
+            <LeafIcon name={name} size={ICON_SIZE} color={theme.text} />
+          </Tap>
+        ))}
       </View>
-    </Modal>
+      <Tap onPress={onClose} style={styles.cancel}>
+        <ThemedText type="smallBold" themeColor="textSecondary">
+          Cancel
+        </ThemedText>
+      </Tap>
+    </Dialog>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.three,
-  },
-  card: {
-    borderRadius: Spacing.one,
-    width: '100%',
-    maxWidth: 360,
-    padding: Spacing.four,
-    gap: Spacing.two,
-  },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
     paddingVertical: Spacing.two,
   },
+  // Circular, as the leaf will be in the rail.
   cell: {
     width: CELL_SIZE,
     height: CELL_SIZE,
@@ -103,10 +70,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cancel: {
-    textAlign: 'center',
-    paddingVertical: Spacing.one,
-  },
-  pressed: {
-    opacity: 0.7,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Spacing.one,
   },
 });

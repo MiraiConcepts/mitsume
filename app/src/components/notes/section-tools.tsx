@@ -1,6 +1,7 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { CopyIcon, TrashIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -29,7 +30,7 @@ export function SectionTools({
   onCopy: () => void;
   onDelete: () => void;
 }) {
-  const { textSecondary } = useTheme();
+  const { textSecondary, border } = useTheme();
   const tools = [
     ...(CAN_COPY
       ? [{ label: 'Copy section', Icon: CopyIcon, onPress: onCopy }]
@@ -44,22 +45,21 @@ export function SectionTools({
         // A finger lifting is the end of its tap, which needs them there.
         if (e.nativeEvent.pointerType !== 'touch') onLeave();
       }}
-      style={[styles.tools, { top, right }]}
+      style={[styles.tools, { top, right, borderColor: border }]}
     >
       {tools.map(({ label, Icon, onPress }) => (
-        <Pressable
+        <Tap
           key={label}
-          accessibilityRole="button"
           accessibilityLabel={label}
           onPress={onPress}
           // Keyboard focus belongs to the note fields.
           focusable={false}
           // Small for a finger, and there's room above and below.
           hitSlop={{ top: Spacing.two, bottom: Spacing.one }}
-          style={({ pressed }) => [styles.tool, pressed && styles.pressed]}
+          style={styles.tool}
         >
           <Icon size={ICON} color={textSecondary} />
-        </Pressable>
+        </Tap>
       ))}
     </ThemedView>
   );
@@ -72,13 +72,12 @@ const styles = StyleSheet.create({
     height: TOOLS_HEIGHT,
     flexDirection: 'row',
     borderRadius: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   tool: {
-    width: TOOLS_HEIGHT + Spacing.one,
+    width: TOOLS_HEIGHT + Spacing.two,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.5,
   },
 });

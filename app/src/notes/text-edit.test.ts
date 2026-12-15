@@ -4,6 +4,10 @@ import {
   continueList,
   diffEdit,
   expandBox,
+  outsideBox,
+  removeBox,
+  taskLines,
+  textStart,
   toggleBoxes,
 } from './text-edit';
 
@@ -220,5 +224,63 @@ describe('assistChange', () => {
   it('leaves other typing and deletions alone', () => {
     expect(assistChange('- a', '- ab', 3)).toBeNull();
     expect(assistChange('- a\n', '- a', 4)).toBeNull();
+  });
+});
+
+describe('removeBox', () => {
+  const backspace = (marked: string) => {
+    const s = at(marked);
+    return show(removeBox(s.text, s.start));
+  };
+
+  it('takes the box off right after it', () => {
+    expect(backspace('a\n- [ ] |milk')).toBe('a\n|milk');
+    expect(backspace('  - [x] |')).toBe('  |');
+  });
+
+  it('is a plain Backspace anywhere else', () => {
+    expect(backspace('- [ ] m|ilk')).toBeNull();
+    expect(backspace('- |milk')).toBeNull();
+  });
+
+  it('is spotted in a whole-value change', () => {
+    expect(show(assistChange('a\n- [ ] ', 'a\n- [ ]', 8))).toBe('a\n|');
+  });
+});
+
+describe('outsideBox', () => {
+  const text = 'a\n- [ ] b';
+
+  it('puts a caret that lands in a box after it', () => {
+    expect(outsideBox(text, 0, 2)).toBe(8);
+    expect(outsideBox(text, 9, 5)).toBe(8);
+  });
+
+  it('steps back out to the end of the line above', () => {
+    expect(outsideBox(text, 8, 7)).toBe(1);
+    expect(outsideBox('- [ ] b', 6, 5)).toBe(6);
+  });
+
+  it('leaves any other caret', () => {
+    expect(outsideBox(text, 0, 1)).toBe(1);
+    expect(outsideBox(text, 8, 9)).toBe(9);
+  });
+});
+
+describe('taskLines', () => {
+  it('goes down to the last task', () => {
+    expect(taskLines('a\n  - [x] b\nc')).toEqual([
+      { line: 'a', task: null },
+      {
+        line: '  - [x] b',
+        task: { indent: '  ', marker: '- [x]', checked: true, label: 'b' },
+      },
+    ]);
+    expect(taskLines('a\n- b')).toEqual([]);
+  });
+
+  it('knows where the writing starts', () => {
+    expect(textStart('- [ ] b')).toBe(6);
+    expect(textStart('b')).toBe(0);
   });
 });

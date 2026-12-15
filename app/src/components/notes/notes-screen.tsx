@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import {
   SafeAreaInsetsContext,
@@ -16,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { ToastHost } from '@/components/toast-host';
 import { Spacing } from '@/constants/theme';
+import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { requestDurableStorage } from '@/notes/blob-cache';
 import { deleteLeafWithBlobs } from '@/notes/delete-item';
 import { openNotes } from '@/notes/doc';
@@ -32,7 +27,7 @@ import {
 import { DeleteLeafDialog } from './delete-leaf-dialog';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
-import { LeafBar, RAIL_WIDTH } from './leaf-bar';
+import { LeafBar, railWidth } from './leaf-bar';
 import { OpenLeaf } from './open-leaf';
 import { ShortcutBar } from './shortcut-bar';
 
@@ -42,11 +37,12 @@ import type { LeafView } from '@/notes/viewport-memory';
 
 /**
  * Below this width a leaf shows one half at a time — its notes or its canvas.
- * Tap the open leaf in the rail to flip; each leaf remembers its own.
+ * The switch in the bottom bar flips it, as does tapping the open leaf in the
+ * rail; each leaf remembers its own.
  */
 const SPLIT_MIN_WIDTH = 768;
 /** Toasts sit just above the canvas's zoom control. */
-const TOAST_BOTTOM = 52;
+const TOAST_BOTTOM = 60;
 
 /**
  * The whole app: opens the doc (local cache + sync), seeds the first leaf,
@@ -100,6 +96,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const aboveBar = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
   const [hub] = useState(createEditorHub);
   const { width } = useWindowDimensions();
+  const keyboard = useKeyboardHeight();
   const narrow = width < SPLIT_MIN_WIDTH;
   // Snapshot subscribes this component to leaf changes (from this device or
   // a remote peer); the store keeps the single sorting rule.
@@ -185,10 +182,13 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     <ThemedView style={styles.root}>
       {/* Edge to edge, Android no longer resizes the window for the keyboard:
           lift everything above it so the line you type, and the bar, stay
-          seen. */}
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior={Platform.OS === 'android' ? 'padding' : undefined}
+          seen. Padded by hand: KeyboardAvoidingView could keep its padding
+          after the keyboard had gone. */}
+      <View
+        style={[
+          styles.root,
+          Platform.OS === 'android' && { paddingBottom: keyboard },
+        ]}
       >
         <EditorHubContext value={hub}>
           <SafeAreaInsetsContext value={aboveBar}>
@@ -196,8 +196,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
               <LeafBar
                 leaves={leaves}
                 activeId={activeId}
-                viewOf={narrow ? viewOf : undefined}
-                onView={showView}
+                compact={narrow}
                 onSelect={tapLeaf}
                 onAdd={() => setPickerOpen(true)}
                 onDelete={askDelete}
@@ -217,14 +216,21 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                 // are at the bottom; the top is the free end.
                 {...(showCanvas
                   ? { bottom: TOAST_BOTTOM }
-                  : { top: Spacing.three + insets.top, left: RAIL_WIDTH })}
+                  : {
+                      top: Spacing.three + insets.top,
+                      left: railWidth(narrow),
+                    })}
                 right={Spacing.three + insets.right}
               />
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
-        <ShortcutBar hub={hub} />
-      </KeyboardAvoidingView>
+        <ShortcutBar
+          hub={hub}
+          keyboard={keyboard > 0}
+          switcher={narrow ? { view, onView: showView } : undefined}
+        />
+      </View>
       <IconPicker
         visible={pickerOpen}
         onPick={addLeaf}

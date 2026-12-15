@@ -12,7 +12,9 @@ import {
   CopyBody,
   LeafIconBodies,
   LinkBody,
+  MinusBody,
   PlayBody,
+  PlusBody,
   TrashBody,
   UndoBody,
 } from '@/constants/icon-paths';
@@ -29,6 +31,14 @@ const svg = (body: string, size: number, color: string) =>
 
 export function AddIcon({ size = 24, color }: IconProps) {
   return <SvgXml xml={svg(AddOutlineBody, size, color)} />;
+}
+
+export function MinusIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(MinusBody, size, color)} />;
+}
+
+export function PlusIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(PlusBody, size, color)} />;
 }
 
 export function CheckboxIcon({ size = 24, color }: IconProps) {

@@ -47,7 +47,7 @@ export function LinkCard({
   return (
     <View style={styles.card}>
       <ThemedView
-        type="backgroundElement"
+        type="backgroundSelected"
         style={[styles.picture, { height: pictureHeight(width) }]}
       >
         {image ? (

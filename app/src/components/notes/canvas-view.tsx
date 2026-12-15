@@ -7,7 +7,7 @@
  * through the closures. Disabled file-wide with that understanding.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   Easing,
@@ -35,6 +35,7 @@ import { isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { loadPinned, savePinned } from '@/notes/viewport-memory';
 import { useTheme } from '@/hooks/use-theme';
+import { webCursor } from '@/utils/web-cursor';
 
 import { CanvasItem } from './canvas-item';
 import { DotGrid } from './dot-grid';
@@ -51,7 +52,6 @@ import type { Corner, Rect, Size } from '@/notes/canvas-math';
 import type { NotesStore } from '@/notes/store';
 import type { CanvasItem as CanvasItemData, CanvasItems } from '@/notes/types';
 import type { PlacePhotos } from './use-paste';
-import type { ViewStyle } from 'react-native';
 import type * as Y from 'yjs';
 
 const WHEEL_ZOOM_SENSITIVITY = 0.002;
@@ -71,9 +71,6 @@ const HIGHLIGHT_MS = 1600;
 const PAN_MIN_DISTANCE = 4;
 /** Release → snapped-grid ease. */
 const SETTLE = { duration: 120, easing: Easing.out(Easing.cubic) };
-
-const webCursor = (cursor: string): ViewStyle | undefined =>
-  Platform.OS === 'web' ? ({ cursor } as unknown as ViewStyle) : undefined;
 
 /**
  * Photos to point out: `go` takes you to them; otherwise the camera stays

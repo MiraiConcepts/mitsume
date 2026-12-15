@@ -1,33 +1,31 @@
 import { useCallback, useMemo, useState } from 'react';
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddIcon, LeafIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
 import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { webCursor } from '@/utils/web-cursor';
 
 import type { LeafMeta } from '@/notes/types';
-import type { LeafView } from '@/notes/viewport-memory';
-import type { ViewStyle } from 'react-native';
 
-const BUTTON_SIZE = 40;
-const ICON_SIZE = 22;
 const GAP = Spacing.two;
-/** One rail slot: a button plus the gap below it. */
-const STEP = BUTTON_SIZE + GAP;
 /** Distinguishes a drag from a click. */
 const DRAG_MIN_DISTANCE = 4;
 
-const webCursor = (cursor: string): ViewStyle | undefined =>
-  Platform.OS === 'web' ? ({ cursor } as unknown as ViewStyle) : undefined;
+/** The rail's measures: slimmer where the screen is narrow (a phone). */
+const SIZES = {
+  wide: { rail: 56, button: 40, icon: 22 },
+  compact: { rail: 44, button: 32, icon: 18 },
+} as const;
+type Size = (typeof SIZES)[keyof typeof SIZES];
+
+/** How wide the rail is, before any safe-area inset. */
+export const railWidth = (compact: boolean): number =>
+  SIZES[compact ? 'compact' : 'wide'].rail;
 
 const clamp = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
@@ -37,15 +35,12 @@ const clamp = (n: number, lo: number, hi: number) =>
  * with the accent color), plus + at the end to add a leaf via the icon picker.
  * Right-click a leaf (long-press on Android) to delete it; drag one up or down
  * with the mouse to reorder (web only — long-press is delete on Android).
- * On a narrow screen (`viewOf` set) each leaf wears a badge for the half it
- * opens on, and a notes/canvas switch at the foot of the rail (or tapping the
- * open leaf again) flips the open one.
+ * `compact` is the slimmer rail of a narrow screen.
  */
 export function LeafBar({
   leaves,
   activeId,
-  viewOf,
-  onView,
+  compact,
   onSelect,
   onAdd,
   onDelete,
@@ -53,8 +48,7 @@ export function LeafBar({
 }: {
   leaves: LeafMeta[];
   activeId: string;
-  viewOf?: (id: string) => LeafView;
-  onView?: (view: LeafView) => void;
+  compact: boolean;
   onSelect: (id: string) => void;
   onAdd: () => void;
   onDelete: (id: string) => void;
@@ -62,6 +56,9 @@ export function LeafBar({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const size = SIZES[compact ? 'compact' : 'wide'];
+  /** One rail slot: a button plus the gap below it. */
+  const step = size.button + GAP;
   // The leaf being dragged and how far. Ephemeral — only the drop is written
   // to the doc, so peers see one move, not every pixel of it.
   const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
@@ -69,9 +66,9 @@ export function LeafBar({
   const targetIndex = useCallback(
     (id: string, dy: number) => {
       const from = leaves.findIndex((leaf) => leaf.id === id);
-      return clamp(from + Math.round(dy / STEP), 0, leaves.length - 1);
+      return clamp(from + Math.round(dy / step), 0, leaves.length - 1);
     },
-    [leaves]
+    [leaves, step]
   );
   const onDrag = useCallback((id: string, dy: number) => {
     setDrag({ id, dy });
@@ -95,15 +92,18 @@ export function LeafBar({
   const offsetAt = (index: number): number => {
     if (!drag) return 0;
     if (index === from) return drag.dy;
-    if (from < to && index > from && index <= to) return -STEP;
-    if (to < from && index >= to && index < from) return STEP;
+    if (from < to && index > from && index <= to) return -step;
+    if (to < from && index >= to && index < from) return step;
     return 0;
   };
 
   return (
     <ThemedView
       type="backgroundElement"
-      style={[styles.bar, { width: styles.bar.width + insets.left }]}
+      style={[
+        styles.bar,
+        { width: size.rail + insets.left, borderRightColor: theme.border },
+      ]}
     >
       <ScrollView
         contentContainerStyle={[
@@ -120,8 +120,9 @@ export function LeafBar({
           <LeafButton
             key={leaf.id}
             leaf={leaf}
+            label={`Leaf ${index + 1} of ${leaves.length}, ${leaf.icon}`}
+            size={size}
             active={leaf.id === activeId}
-            view={viewOf?.(leaf.id)}
             dragging={leaf.id === drag?.id}
             offset={offsetAt(index)}
             onSelect={onSelect}
@@ -131,56 +132,37 @@ export function LeafBar({
             onCancel={onCancel}
           />
         ))}
-        <Pressable
+        <Tap
+          accessibilityLabel="New leaf"
           onPress={onAdd}
-          style={({ pressed }) => pressed && styles.pressed}
-        >
-          <View
-            style={[styles.button, { borderColor: theme.backgroundSelected }]}
-          >
-            <AddIcon size={ICON_SIZE} color={theme.textSecondary} />
-          </View>
-        </Pressable>
-      </ScrollView>
-      {viewOf && onView && (
-        <View
+          // A slim rail's buttons are small for a finger.
+          hitSlop={compact ? Spacing.two : 0}
           style={[
-            styles.switch,
-            { paddingBottom: Spacing.three + insets.bottom },
+            styles.button,
+            circle(size.button),
+            { borderColor: theme.backgroundSelected },
           ]}
         >
-          {(['notes', 'canvas'] as const).map((view) => {
-            const on = viewOf(activeId) === view;
-            return (
-              <Pressable
-                key={view}
-                accessibilityRole="button"
-                accessibilityLabel={view === 'notes' ? 'Notes' : 'Canvas'}
-                accessibilityState={{ selected: on }}
-                onPress={() => onView(view)}
-                style={[
-                  styles.switchButton,
-                  { backgroundColor: on ? AccentColor : 'transparent' },
-                ]}
-              >
-                <ViewGlyph
-                  view={view}
-                  color={on ? OnAccentColor : theme.textSecondary}
-                  scale={2}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-      )}
+          <AddIcon size={size.icon} color={theme.textSecondary} />
+        </Tap>
+      </ScrollView>
     </ThemedView>
   );
 }
 
+const circle = (size: number) => ({
+  width: size,
+  height: size,
+  // Circular per the rail's reference design (an intentional exception
+  // to the app's 4px radius convention).
+  borderRadius: size / 2,
+});
+
 function LeafButton({
   leaf,
+  label,
+  size,
   active,
-  view,
   dragging,
   offset,
   onSelect,
@@ -190,8 +172,9 @@ function LeafButton({
   onCancel,
 }: {
   leaf: LeafMeta;
+  label: string;
+  size: Size;
   active: boolean;
-  view?: LeafView;
   dragging: boolean;
   offset: number;
   onSelect: (id: string) => void;
@@ -201,6 +184,7 @@ function LeafButton({
   onCancel: () => void;
 }) {
   const theme = useTheme();
+  const [hovered, setHovered] = useState(false);
   const { id } = leaf;
   // Gestures must stay referentially stable while one runs (a recreated
   // gesture detaches mid-drag), so the callbacks they close over are stable
@@ -249,12 +233,24 @@ function LeafButton({
     <GestureDetector gesture={gesture}>
       <View
         {...contextMenu}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ selected: active }}
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+        // Small for a finger on the slim rail; the gaps are free to take.
+        hitSlop={GAP / 2}
         style={[
           styles.button,
+          circle(size.button),
           webCursor(dragging ? 'grabbing' : 'pointer'),
           {
-            backgroundColor: active ? AccentColor : 'transparent',
-            borderColor: active ? AccentColor : theme.textSecondary,
+            backgroundColor: active
+              ? AccentColor
+              : hovered
+                ? theme.backgroundSelected
+                : 'transparent',
+            borderColor: active ? AccentColor : theme.backgroundSelected,
             transform: [{ translateY: offset }],
           },
           dragging && styles.dragging,
@@ -263,138 +259,29 @@ function LeafButton({
       >
         <LeafIcon
           name={leaf.icon}
-          size={ICON_SIZE}
+          size={size.icon}
           color={active ? OnAccentColor : theme.textSecondary}
         />
-        {view && (
-          <ViewBadge
-            view={view}
-            color={active ? AccentColor : theme.textSecondary}
-            background={theme.backgroundElement}
-          />
-        )}
       </View>
     </GestureDetector>
   );
 }
 
-/** Bottom-right badge: three lines for notes, a 2×2 grid for the canvas. */
-function ViewBadge({
-  view,
-  color,
-  background,
-}: {
-  view: LeafView;
-  color: string;
-  background: string;
-}) {
-  return (
-    <View
-      style={[
-        styles.badge,
-        { backgroundColor: background, borderColor: color },
-      ]}
-    >
-      <ViewGlyph view={view} color={color} scale={1} />
-    </View>
-  );
-}
-
-/** Three lines for notes, a 2×2 grid for the canvas; 8pt wide at scale 1. */
-function ViewGlyph({
-  view,
-  color,
-  scale,
-}: {
-  view: LeafView;
-  color: string;
-  scale: number;
-}) {
-  return view === 'notes' ? (
-    <View style={{ gap: 1.5 * scale }}>
-      {[0, 1, 2].map((i) => (
-        <View
-          key={i}
-          style={{
-            width: 8 * scale,
-            height: 1.5 * scale,
-            backgroundColor: color,
-          }}
-        />
-      ))}
-    </View>
-  ) : (
-    <View
-      style={{
-        width: 8 * scale,
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 2 * scale,
-      }}
-    >
-      {[0, 1, 2, 3].map((i) => (
-        <View
-          key={i}
-          style={{
-            width: 3 * scale,
-            height: 3 * scale,
-            backgroundColor: color,
-          }}
-        />
-      ))}
-    </View>
-  );
-}
-
-export const RAIL_WIDTH = 56;
-const BADGE_SIZE = 16;
-
 const styles = StyleSheet.create({
-  badge: {
-    position: 'absolute',
-    right: -4,
-    bottom: -4,
-    width: BADGE_SIZE,
-    height: BADGE_SIZE,
-    borderRadius: Spacing.one,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   bar: {
-    width: RAIL_WIDTH,
+    borderRightWidth: StyleSheet.hairlineWidth,
   },
   list: {
     alignItems: 'center',
     gap: GAP,
   },
   button: {
-    width: BUTTON_SIZE,
-    height: BUTTON_SIZE,
-    // Circular per the rail's reference design (an intentional exception
-    // to the app's 4px radius convention).
-    borderRadius: BUTTON_SIZE / 2,
     borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  switch: {
-    alignItems: 'center',
-    gap: Spacing.one,
-    paddingTop: Spacing.two,
-  },
-  switchButton: {
-    width: BUTTON_SIZE,
-    height: BUTTON_SIZE,
-    borderRadius: Spacing.one,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dragging: {
     zIndex: 1,
     opacity: 0.85,
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });

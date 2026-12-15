@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -339,12 +340,7 @@ export function OpenLeaf({
         </View>
       )}
       {showNotes && showCanvas && (
-        <View
-          style={[
-            styles.divider,
-            { backgroundColor: theme.backgroundSelected },
-          ]}
-        />
+        <View style={[styles.divider, { backgroundColor: theme.border }]} />
       )}
       {showCanvas && (
         <View style={styles.canvas}>
@@ -371,20 +367,19 @@ export function OpenLeaf({
 }
 
 function BackToNotes({ onPress }: { onPress: () => void }) {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <ThemedView
       type="backgroundElement"
-      style={[styles.back, { top: Spacing.three + insets.top }]}
+      style={[
+        styles.back,
+        { top: Spacing.three + insets.top, borderColor: theme.border },
+      ]}
     >
-      <Pressable
-        accessibilityRole="button"
-        onPress={onPress}
-        hitSlop={Spacing.two}
-        style={({ pressed }) => [styles.backLabel, pressed && styles.pressed]}
-      >
+      <Tap onPress={onPress} hitSlop={Spacing.two} style={styles.backLabel}>
         <ThemedText type="small">← Back to notes</ThemedText>
-      </Pressable>
+      </Tap>
     </ThemedView>
   );
 }
@@ -403,12 +398,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: Spacing.three,
     borderRadius: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   backLabel: {
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });

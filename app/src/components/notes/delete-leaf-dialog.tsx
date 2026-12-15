@@ -1,9 +1,11 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { DangerColor, Spacing } from '@/constants/theme';
+import { DangerColor, OnAccentColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+
+import { Dialog } from './dialog';
 
 /**
  * "Delete this leaf?" confirm. Deleting a leaf can't be undone (its notepad,
@@ -21,68 +23,54 @@ export function DeleteLeafDialog({
   const theme = useTheme();
   if (!visible) return null;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <ThemedView type="backgroundElement" style={styles.card}>
-          <ThemedText type="smallBold">Delete this leaf?</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Its notes and images go too. This can’t be undone.
+    <Dialog
+      title="Delete this leaf?"
+      message="Its notes and images go too. This can’t be undone."
+      onClose={onClose}
+    >
+      <View style={styles.actions}>
+        <Tap
+          onPress={onClose}
+          style={[styles.button, { borderColor: theme.border }]}
+        >
+          <ThemedText type="smallBold" themeColor="textSecondary">
+            Cancel
           </ThemedText>
-          <View style={styles.actions}>
-            <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.button,
-                pressed && { backgroundColor: theme.backgroundSelected },
-              ]}
-            >
-              <ThemedText type="smallBold" themeColor="textSecondary">
-                Cancel
-              </ThemedText>
-            </Pressable>
-            <Pressable
-              onPress={onConfirm}
-              style={({ pressed }) => [
-                styles.button,
-                pressed && { backgroundColor: theme.backgroundSelected },
-              ]}
-            >
-              <ThemedText type="smallBold" style={{ color: DangerColor }}>
-                Delete
-              </ThemedText>
-            </Pressable>
-          </View>
-        </ThemedView>
+        </Tap>
+        <Tap
+          onPress={onConfirm}
+          hover={false}
+          style={[styles.button, styles.danger]}
+        >
+          <ThemedText type="smallBold" style={styles.onDanger}>
+            Delete
+          </ThemedText>
+        </Tap>
       </View>
-    </Modal>
+    </Dialog>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.three,
-  },
-  card: {
-    borderRadius: Spacing.one,
-    width: '100%',
-    maxWidth: 360,
-    padding: Spacing.four,
-    gap: Spacing.two,
-  },
   actions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: Spacing.one,
-    paddingTop: Spacing.two,
+    gap: Spacing.two,
+    paddingTop: Spacing.three,
   },
   button: {
-    minHeight: 36,
+    minHeight: 40,
     justifyContent: 'center',
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  danger: {
+    backgroundColor: DangerColor,
+    borderColor: DangerColor,
+  },
+  // Dark ink, as on the accent: the palette's red is too light for white.
+  onDanger: {
+    color: OnAccentColor,
   },
 });

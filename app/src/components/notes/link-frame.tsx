@@ -56,7 +56,13 @@ export function LinkFrame({
   return (
     <View
       style={
-        page && [styles.card, { backgroundColor: theme.backgroundElement }]
+        page && [
+          styles.card,
+          {
+            backgroundColor: theme.backgroundElement,
+            borderColor: theme.border,
+          },
+        ]
       }
     >
       {image ? (
@@ -105,6 +111,7 @@ const styles = StyleSheet.create({
     // Presses beside its parts are for the notes behind it.
     pointerEvents: 'box-none',
     borderRadius: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   picture: {

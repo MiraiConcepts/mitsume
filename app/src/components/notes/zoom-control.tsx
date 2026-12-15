@@ -1,9 +1,17 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { MinusIcon, PlusIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+
+import type { ReactNode } from 'react';
+
+const HEIGHT = 36;
+const ICON = 20;
 
 /**
  * Discreet zoom readout in the canvas corner: − / current % / +, and Fit
@@ -23,6 +31,7 @@ export function ZoomControl({
   /** Present while pinned (or always, where the canvas doesn't auto-fit). */
   onFit?: () => void;
 }) {
+  const theme = useTheme();
   // Clear of Android's navigation bar (the app draws edge to edge).
   const insets = useSafeAreaInsets();
   return (
@@ -31,16 +40,16 @@ export function ZoomControl({
       style={[
         styles.container,
         {
+          borderColor: theme.border,
           bottom: Spacing.three + insets.bottom,
           right: Spacing.three + insets.right,
         },
       ]}
     >
-      <ZoomButton label="−" onPress={() => onStep(-1)} />
-      <Pressable
-        onPress={onReset}
-        style={({ pressed }) => pressed && styles.pressed}
-      >
+      <ZoomButton label="Zoom out" onPress={() => onStep(-1)}>
+        <MinusIcon size={ICON} color={theme.textSecondary} />
+      </ZoomButton>
+      <ZoomButton label={`${percent}%, back to 100%`} onPress={onReset}>
         <ThemedText
           type="small"
           themeColor="textSecondary"
@@ -48,9 +57,21 @@ export function ZoomControl({
         >
           {percent}%
         </ThemedText>
-      </Pressable>
-      <ZoomButton label="+" onPress={() => onStep(1)} />
-      {onFit && <ZoomButton label="Fit" onPress={onFit} />}
+      </ZoomButton>
+      <ZoomButton label="Zoom in" onPress={() => onStep(1)}>
+        <PlusIcon size={ICON} color={theme.textSecondary} />
+      </ZoomButton>
+      {onFit && (
+        <ZoomButton label="Fit all cards" onPress={onFit}>
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            style={styles.fit}
+          >
+            Fit
+          </ThemedText>
+        </ZoomButton>
+      )}
     </ThemedView>
   );
 }
@@ -58,19 +79,22 @@ export function ZoomControl({
 function ZoomButton({
   label,
   onPress,
+  children,
 }: {
   label: string;
   onPress: () => void;
+  children: ReactNode;
 }) {
   return (
-    <Pressable
+    <Tap
+      accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => pressed && styles.pressed}
+      // The pill is slim for a finger; the canvas around it is free to take.
+      hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
+      style={styles.button}
     >
-      <ThemedText type="small" themeColor="textSecondary" style={styles.button}>
-        {label}
-      </ThemedText>
-    </Pressable>
+      {children}
+    </Tap>
   );
 }
 
@@ -80,21 +104,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: Spacing.one,
-    paddingHorizontal: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
     // Over everything on the canvas, selection chrome included (1_000_000):
     // cards pass under it, never across it.
     zIndex: 1_000_001,
   },
   button: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
+    minWidth: HEIGHT + Spacing.one,
+    height: HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   percent: {
     minWidth: 48,
     textAlign: 'center',
-    paddingVertical: Spacing.one,
+    // Digits of one width, so the pill doesn't twitch as you zoom.
+    fontVariant: ['tabular-nums'],
   },
-  pressed: {
-    opacity: 0.7,
+  fit: {
+    paddingHorizontal: Spacing.two,
   },
 });

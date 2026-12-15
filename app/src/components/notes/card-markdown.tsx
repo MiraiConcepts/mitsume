@@ -2,9 +2,11 @@ import { useMemo } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { AccentColor, Fonts, OnAccentColor, Spacing } from '@/constants/theme';
+import { Fonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { parseMarkdown } from '@/notes/markdown';
+
+import { TaskMark } from './task-mark';
 
 import type { Block, Inline } from '@/notes/markdown';
 import type { TextStyle, ViewStyle } from 'react-native';
@@ -93,7 +95,6 @@ export function CardMarkdown({
               checked={block.checked}
               size={fontSize * 0.8}
               rowHeight={lineHeight}
-              border={theme.textSecondary}
               onPress={onToggle && (() => onToggle(block.line))}
             />
             <Text
@@ -136,13 +137,11 @@ function TaskBox({
   checked,
   size,
   rowHeight,
-  border,
   onPress,
 }: {
   checked: boolean;
   size: number;
   rowHeight: number;
-  border: string;
   onPress?: () => void;
 }) {
   // Its own detector, so a tap ticks the box without waiting on the card's
@@ -159,32 +158,8 @@ function TaskBox({
   );
   const box = (
     <View style={[styles.boxSlot, { height: rowHeight }]}>
-      <View
-        role="checkbox"
-        aria-checked={checked}
-        style={[
-          styles.box,
-          webPointer,
-          {
-            width: size,
-            height: size,
-            borderColor: checked ? AccentColor : border,
-            backgroundColor: checked ? AccentColor : 'transparent',
-          },
-        ]}
-      >
-        {checked && (
-          <Text
-            style={{
-              color: OnAccentColor,
-              fontSize: size * 0.8,
-              lineHeight: size,
-              fontWeight: 700,
-            }}
-          >
-            ✓
-          </Text>
-        )}
+      <View role="checkbox" aria-checked={checked}>
+        <TaskMark checked={checked} size={size} />
       </View>
     </View>
   );
@@ -214,12 +189,6 @@ const styles = StyleSheet.create({
     ...(webPointer as TextStyle),
   },
   boxSlot: {
-    justifyContent: 'center',
-  },
-  box: {
-    borderWidth: 1.5,
-    borderRadius: Spacing.one,
-    alignItems: 'center',
     justifyContent: 'center',
   },
 });

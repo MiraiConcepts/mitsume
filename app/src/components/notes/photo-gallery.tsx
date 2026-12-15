@@ -2,7 +2,8 @@ import { Image } from 'expo-image';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Spacing } from '@/constants/theme';
+import { PlaceholderColor, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { masonry } from '@/notes/masonry';
 import { useBlobUrl } from '@/notes/use-blob-url';
 
@@ -68,6 +69,7 @@ function Photo({
   register: (view: View | null) => void;
 }) {
   const url = useBlobUrl(photo.displayHash);
+  const { border } = useTheme();
   const { w, h } = sizeOf(photo);
   return (
     <Pressable
@@ -80,7 +82,7 @@ function Photo({
     >
       <Image
         source={url ? { uri: url } : null}
-        style={[styles.photo, { aspectRatio: w / h }]}
+        style={[styles.photo, { aspectRatio: w / h, borderColor: border }]}
         contentFit="cover"
         contentPosition="top"
       />
@@ -104,7 +106,9 @@ const styles = StyleSheet.create({
   photo: {
     width: '100%',
     borderRadius: Spacing.one,
+    // So a pale one still has an edge on a pale page.
+    borderWidth: StyleSheet.hairlineWidth,
     // Until it has loaded.
-    backgroundColor: 'rgba(128,128,128,0.15)',
+    backgroundColor: PlaceholderColor,
   },
 });

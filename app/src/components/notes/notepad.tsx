@@ -6,16 +6,20 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
-import { Fonts, Spacing } from '@/constants/theme';
+import { AccentTint, Fonts, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { soleLink } from '@/notes/links';
+import { toggleTask } from '@/notes/markdown';
+import { textStart } from '@/notes/text-edit';
 import { isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
+import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
 import { caretOf, setCaret } from './field-caret';
 import {
@@ -30,6 +34,7 @@ import { NoteInput } from './note-input';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
 import { SectionTools, TOOLS_HEIGHT } from './section-tools';
+import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
 import { usePasteImages } from './use-paste';
 import { usePasteLink } from './use-paste-link';
@@ -452,7 +457,9 @@ export function Notepad({
           }
           return true;
         case 'ArrowLeft':
-          return atStart && goTo(index - 1, 'below', null);
+          return (
+            caret.start <= textStart(text) && goTo(index - 1, 'below', null)
+          );
         case 'ArrowRight':
           return atEnd && goTo(index + 1, 'above', null);
         case 'ArrowUp':
@@ -729,10 +736,7 @@ export function Notepad({
                     style={styles.aboveLine}
                   />
                   <View
-                    style={[
-                      styles.divider,
-                      { backgroundColor: theme.backgroundSelected },
-                    ]}
+                    style={[styles.divider, { backgroundColor: theme.border }]}
                   />
                 </>
               ) : (
@@ -764,6 +768,11 @@ export function Notepad({
                   item={item}
                   selected={item.id === selectedId}
                   style={textStyle}
+                  background={
+                    lit === item.id
+                      ? theme.backgroundSelected
+                      : theme.background
+                  }
                   placeholder={
                     item === shown.at(-1) ? 'Start typing…' : undefined
                   }
@@ -832,6 +841,7 @@ function TextChunk({
   item,
   selected,
   style,
+  background,
   placeholder,
   placeholderColor,
   autoFocus,
@@ -845,6 +855,7 @@ function TextChunk({
   item: TextItem;
   selected: boolean;
   style: TextStyle[];
+  background: string;
   placeholder: string | undefined;
   placeholderColor: string;
   autoFocus: boolean;
@@ -857,35 +868,79 @@ function TextChunk({
 }) {
   const link = useMemo(() => soleLink(item.text), [item.text]);
   const [focused, setFocused] = useState(false);
+  const field = useRef<TextInput>(null);
+  const { fontScale } = useWindowDimensions();
+  // Android gives an empty last line the font's own height, less than the line
+  // height. With whole lines kept for the text, the note doesn't grow, and push
+  // the rest up, once something is typed there.
+  const [lines, setLines] = useState(1);
+  const toggle = (line: number) => {
+    const next = toggleTask(item.text, line);
+    const input = field.current;
+    const caret = input?.isFocused() ? caretOf(input) : null;
+    // On web a new value would send the caret to the end; on Android the text
+    // keeps its length, and the caret its place.
+    if (input && caret)
+      applyEdit(input, item.text, { text: next, ...caret }, onChange);
+    else onChange(next);
+  };
   return (
     <LinkFrame url={link} selected={selected}>
       {(framed) => (
-        <NoteInput
-          ref={register}
-          value={item.text}
-          onChangeText={onChange}
-          onKeyPress={onKeyPress}
-          onSelectionChange={(e) => onCaret(e.nativeEvent.selection)}
-          onFocus={() => {
-            setFocused(true);
-            onFocus();
-          }}
-          onBlur={() => {
-            setFocused(false);
-            onBlur();
-          }}
-          multiline
-          // Android centers a multiline field's first line without this.
-          textAlignVertical="top"
-          placeholder={placeholder}
-          placeholderTextColor={placeholderColor}
-          autoFocus={autoFocus}
-          style={[
-            ...style,
-            framed && [styles.address, { color: placeholderColor }],
-            framed && !focused && styles.addressAtRest,
-          ]}
-        />
+        <View style={styles.field}>
+          <NoteInput
+            ref={(input) => {
+              field.current = input;
+              register(input);
+            }}
+            boxed
+            value={item.text}
+            onChangeText={onChange}
+            onKeyPress={onKeyPress}
+            onSelectionChange={(e) => onCaret(e.nativeEvent.selection)}
+            onFocus={() => {
+              setFocused(true);
+              onFocus();
+            }}
+            onBlur={() => {
+              setFocused(false);
+              onBlur();
+            }}
+            multiline
+            // As TaskBoxes lays it out.
+            textBreakStrategy="simple"
+            onContentSizeChange={
+              Platform.OS === 'android'
+                ? (e) =>
+                    setLines(
+                      linesIn(e.nativeEvent.contentSize.height / fontScale)
+                    )
+                : undefined
+            }
+            // For Android. Its placeholder doesn't get the line height, so at the
+            // top it would sit higher than the text that replaces it. A short line
+            // fills its field, so there it looks the same either way, and not
+            // switching at the first letter is what keeps that from flickering.
+            textAlignVertical={SHORT_LINE.test(item.text) ? 'center' : 'top'}
+            placeholder={placeholder}
+            placeholderTextColor={placeholderColor}
+            autoFocus={autoFocus}
+            style={[
+              ...style,
+              { minHeight: lines * LINE_HEIGHT * fontScale },
+              framed && [styles.address, { color: placeholderColor }],
+              framed && !focused && styles.addressAtRest,
+            ]}
+          />
+          {!framed && (
+            <TaskBoxes
+              text={item.text}
+              style={style}
+              background={background}
+              onToggle={toggle}
+            />
+          )}
+        </View>
       )}
     </LinkFrame>
   );
@@ -898,6 +953,16 @@ function TextChunk({
 const webText = Platform.select({
   web: { outlineStyle: 'none', fieldSizing: 'content' } as unknown as TextStyle,
 });
+
+const FONT_SIZE = 16;
+const LINE_HEIGHT = 24;
+/** The lines in text this tall, the last of which may be a short one. A bit
+ * over a whole line is only rounding. */
+const linesIn = (height: number): number =>
+  Math.max(1, Math.ceil(height / LINE_HEIGHT - 0.2));
+
+/** Text too short to wrap onto a second line, even in a narrow window. */
+const SHORT_LINE = /^.{0,20}$/;
 
 /** Over the space around the notes, as a press there puts the caret in them. */
 const textCursor = Platform.select({
@@ -914,9 +979,9 @@ const styles = StyleSheet.create({
   },
   text: {
     fontFamily: Fonts.sans,
-    fontSize: 16,
-    lineHeight: 24,
-    minHeight: 24,
+    fontSize: FONT_SIZE,
+    lineHeight: LINE_HEIGHT,
+    minHeight: LINE_HEIGHT,
     padding: 0,
     ...webText,
   },
@@ -932,6 +997,9 @@ const styles = StyleSheet.create({
   },
   grow: {
     flexGrow: 1,
+  },
+  field: {
+    pointerEvents: 'box-none',
   },
   gap: {
     height: GAP,
@@ -960,7 +1028,7 @@ const styles = StyleSheet.create({
   // Over what it covers, as photos and cards would hide it otherwise.
   all: {
     zIndex: 1,
-    backgroundColor: 'rgba(255,189,79,0.3)',
+    backgroundColor: AccentTint,
   },
   lit: {
     position: 'absolute',
