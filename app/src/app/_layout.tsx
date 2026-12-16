@@ -11,17 +11,16 @@ import { useSilentReload } from '@/hooks/use-silent-reload';
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
-  // Web loads Satoshi at runtime (@font-face injection); native embeds it via
+  // Web loads the font at runtime (@font-face injection); native embeds it via
   // the expo-font config plugin.
   const [fontsLoaded, fontError] = useFonts({
-    Satoshi: require('../../assets/fonts/Satoshi.otf'),
-    Satoshi_bold: require('../../assets/fonts/Satoshi_bold.otf'),
+    IoskeleyMono: require('../../assets/fonts/IoskeleyMono.ttf'),
   });
   const hydrated = useHydrated();
   useSilentReload();
   // Hold a full-page spinner until the shell can render truthfully: hydration
   // (the canvas restores its saved viewport from storage, which is unreadable
-  // before it) and fonts (no Satoshi swap mid-boot). fontError falls through so
+  // before it) and fonts (no font swap mid-boot). fontError falls through so
   // a failed font load degrades to fallback fonts instead of a stuck spinner.
   const ready = hydrated && (fontsLoaded || !!fontError);
   return (

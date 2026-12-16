@@ -3,7 +3,7 @@
 /** A leaf (one notepad + one canvas) as the rail lists it. */
 export type LeafMeta = {
   id: string;
-  /** Basil icon name shown in the LeafBar (see constants/icon-paths). */
+  /** Its icon's name (see LeafIconBodies in constants/icon-paths). */
   icon: string;
   createdAt: number;
   /** Rail position: the stored order, or createdAt for a leaf never moved. */

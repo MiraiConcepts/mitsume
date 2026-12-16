@@ -5,7 +5,9 @@ import {
   diffEdit,
   expandBox,
   outsideBox,
+  readBoxes,
   removeBox,
+  showBoxes,
   taskLines,
   textStart,
   toggleBoxes,
@@ -282,5 +284,40 @@ describe('taskLines', () => {
   it('knows where the writing starts', () => {
     expect(textStart('- [ ] b')).toBe(6);
     expect(textStart('b')).toBe(0);
+  });
+});
+
+describe('boxes in a field', () => {
+  const note = 'a\n- [ ] b\n  * [X] c\n- [ ]\n- d';
+
+  it('leaves them blank, each as long as what it stands for', () => {
+    const shown = showBoxes(note);
+    expect(shown).toHaveLength(note.length);
+    expect(shown).toMatch(/^a\n\s{6}b\n\s{8}c\n- \[ \]\n- d$/);
+    expect(showBoxes(shown)).toBe(shown);
+  });
+
+  it('makes a ticked one of the same spaces', () => {
+    const sorted = (text: string) => [...showBoxes(text)].sort().join('');
+    expect(sorted('- [x] b')).toBe(sorted('- [ ] b'));
+    expect(showBoxes('- [x] b')).not.toBe(showBoxes('- [ ] b'));
+  });
+
+  it('keeps every box as it was through typing', () => {
+    const shown = showBoxes(note);
+    for (let i = 0; i <= note.length; i += 1)
+      expect(readBoxes(note, `${shown.slice(0, i)}q${shown.slice(i)}`)).toBe(
+        `${note.slice(0, i)}q${note.slice(i)}`
+      );
+  });
+
+  it('reads ticking, and boxes that come in or go', () => {
+    const open = '- [ ] b\n- [ ] c';
+    const ticked = '- [ ] b\n- [x] c';
+    expect(readBoxes(open, showBoxes(ticked))).toBe(ticked);
+    expect(readBoxes(ticked, showBoxes(open))).toBe(open);
+    expect(readBoxes('', showBoxes(ticked))).toBe(ticked);
+    expect(readBoxes(ticked, '')).toBe('');
+    expect(readBoxes('a', '- [ ] a')).toBe('- [ ] a');
   });
 });

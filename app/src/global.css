@@ -1,10 +1,8 @@
 :root {
-  /* Satoshi is registered at runtime by expo-font (useFonts in the root
-     layout); the rest are fallbacks until it loads / for emoji. */
-  --font-display:
-    Satoshi, Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif,
-    Apple Color Emoji, Segoe UI Emoji, Segoe UI Symbol, Noto Color Emoji;
-  --font-mono:
-    Satoshi, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    Liberation Mono, Courier New, monospace;
+  /* Registered at runtime by expo-font (useFonts in the root layout); the
+     rest are for until it loads, and for what it lacks. */
+  --font:
+    IoskeleyMono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    Liberation Mono, monospace, Apple Color Emoji, Segoe UI Emoji,
+    Segoe UI Symbol, Noto Color Emoji;
 }

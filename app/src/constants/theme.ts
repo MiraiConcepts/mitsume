@@ -8,6 +8,8 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+import type { ColorValue, TextStyle } from 'react-native';
+
 export const Colors = {
   light: {
     text: '#15141A',
@@ -36,25 +38,30 @@ export const Colors = {
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 /**
- * Satoshi — the app's single typeface (files in assets/fonts). One family name
- * resolves on both surfaces mitsume ships: React Native on Android, and web via
- * @font-face. `mono` is deliberately Satoshi too; code spans are rare and short,
- * and it stays its own key so a real mono face can be swapped in later. No `ios`
- * branch — mitsume targets web and Android only.
+ * The app's one typeface: Ioskeley Mono (Semi-Condensed, Latin), as on the
+ * blog. assets/fonts/README.md says how the file was made. It has one weight;
+ * a bold style is thickened from it. On web the list in global.css adds what
+ * to fall back on.
  */
-export const Fonts = Platform.select({
-  default: {
-    sans: 'Satoshi',
-    mono: 'Satoshi',
-    bold: 'Satoshi_bold',
-  },
-  web: {
-    sans: 'var(--font-display)',
-    mono: 'var(--font-mono)',
-    // Its own face (registered by expo-font): a weight on 'Satoshi' does nothing.
-    bold: 'Satoshi_bold',
-  },
+export const FontFamily = Platform.select({
+  web: 'var(--font)',
+  default: 'IoskeleyMono',
 });
+
+/**
+ * Bold, in a text of this color. Android won't thicken a typeface that has no
+ * bold of its own, and shows the phone's font instead; there the letters are
+ * drawn twice, half a pixel apart.
+ */
+export const bold = (color: ColorValue): TextStyle =>
+  Platform.OS === 'android'
+    ? {
+        fontWeight: 'normal',
+        textShadowColor: color,
+        textShadowOffset: { width: 0.5, height: 0 },
+        textShadowRadius: 0.1,
+      }
+    : { fontWeight: 700 };
 
 export const Spacing = {
   half: 2,

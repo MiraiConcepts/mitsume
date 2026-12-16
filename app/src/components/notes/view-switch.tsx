@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { CanvasIcon, NotesIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -7,8 +8,8 @@ import { useTheme } from '@/hooks/use-theme';
 import type { LeafView } from '@/notes/viewport-memory';
 
 const VIEWS = [
-  { view: 'notes', label: 'Notes' },
-  { view: 'canvas', label: 'Canvas' },
+  { view: 'notes', label: 'Notes', Icon: NotesIcon },
+  { view: 'canvas', label: 'Canvas', Icon: CanvasIcon },
 ] as const;
 
 /**
@@ -28,7 +29,7 @@ export function ViewSwitch({
       accessibilityRole="tablist"
       style={[styles.track, { backgroundColor: theme.backgroundSelected }]}
     >
-      {VIEWS.map(({ view, label }) => {
+      {VIEWS.map(({ view, label, Icon }) => {
         const on = view === current;
         return (
           <Tap
@@ -42,30 +43,10 @@ export function ViewSwitch({
             hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
             style={[styles.half, on && styles.on]}
           >
-            <ViewGlyph
-              view={view}
-              color={on ? OnAccentColor : theme.textSecondary}
-            />
+            <Icon size={20} color={on ? OnAccentColor : theme.textSecondary} />
           </Tap>
         );
       })}
-    </View>
-  );
-}
-
-/** Three lines for notes, a 2×2 grid for the canvas. */
-function ViewGlyph({ view, color }: { view: LeafView; color: string }) {
-  return view === 'notes' ? (
-    <View style={styles.lines}>
-      {[0, 1, 2].map((i) => (
-        <View key={i} style={[styles.line, { backgroundColor: color }]} />
-      ))}
-    </View>
-  ) : (
-    <View style={styles.grid}>
-      {[0, 1, 2, 3].map((i) => (
-        <View key={i} style={[styles.cell, { backgroundColor: color }]} />
-      ))}
     </View>
   );
 }
@@ -86,24 +67,5 @@ const styles = StyleSheet.create({
   },
   on: {
     backgroundColor: AccentColor,
-  },
-  lines: {
-    gap: 3,
-  },
-  line: {
-    width: 16,
-    height: 2,
-    borderRadius: 1,
-  },
-  grid: {
-    width: 16,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-  },
-  cell: {
-    width: 6,
-    height: 6,
-    borderRadius: 1,
   },
 });

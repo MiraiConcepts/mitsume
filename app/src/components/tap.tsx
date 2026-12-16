@@ -2,7 +2,8 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
 
-import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
+import type { Ref } from 'react';
+import type { PressableProps, StyleProp, View, ViewStyle } from 'react-native';
 
 /**
  * The app's button: a Pressable that answers the pointer the same way
@@ -16,6 +17,7 @@ export function Tap({
 }: Omit<PressableProps, 'style'> & {
   style?: StyleProp<ViewStyle>;
   hover?: boolean;
+  ref?: Ref<View>;
 }) {
   const theme = useTheme();
   return (

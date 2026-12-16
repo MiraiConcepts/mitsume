@@ -28,7 +28,7 @@ import { attachPending } from './attach';
 import { DeleteLeafDialog } from './delete-leaf-dialog';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
-import { LeafBar, railWidth } from './leaf-bar';
+import { LeafBar, RAIL } from './leaf-bar';
 import { OpenLeaf } from './open-leaf';
 import { ShortcutBar } from './shortcut-bar';
 
@@ -120,7 +120,9 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   // fall back to the first one rather than render a leaf that's gone.
   const activeId =
     leaves.find((leaf) => leaf.id === chosenId)?.id ?? leaves[0]?.id;
-  const [pickerOpen, setPickerOpen] = useState(false);
+  // Beside the +, this far down; null while closed.
+  const [pickerAt, setPickerAt] = useState<number | null>(null);
+  const closePicker = useCallback(() => setPickerAt(null), []);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Loaded lazily per leaf; the state only exists to re-render on a flip.
@@ -150,7 +152,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     [narrow, activeId, selectLeaf, showView, viewOf]
   );
   const addLeaf = (icon: LeafIconName) => {
-    setPickerOpen(false);
+    closePicker();
     selectLeaf(store.createLeaf(icon));
   };
   // The last leaf can't be deleted, so there is nothing to ask about.
@@ -198,9 +200,9 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
               <LeafBar
                 leaves={leaves}
                 activeId={activeId}
-                compact={narrow}
+                adding={pickerAt !== null}
                 onSelect={tapLeaf}
-                onAdd={() => setPickerOpen(true)}
+                onAdd={setPickerAt}
                 onDelete={askDelete}
                 onMove={moveLeaf}
               />
@@ -220,10 +222,17 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                   ? { bottom: TOAST_BOTTOM }
                   : {
                       top: Spacing.three + insets.top,
-                      left: railWidth(narrow),
+                      left: RAIL,
                     })}
                 right={Spacing.three + insets.right}
               />
+              {pickerAt !== null && (
+                <IconPicker
+                  at={pickerAt}
+                  onPick={addLeaf}
+                  onClose={closePicker}
+                />
+              )}
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
@@ -233,11 +242,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
           switcher={narrow ? { view, onView: showView } : undefined}
         />
       </View>
-      <IconPicker
-        visible={pickerOpen}
-        onPick={addLeaf}
-        onClose={() => setPickerOpen(false)}
-      />
       <DeleteLeafDialog
         visible={deletingId !== null}
         onConfirm={confirmDelete}

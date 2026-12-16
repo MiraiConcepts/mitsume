@@ -162,8 +162,55 @@ export function expandBox(text: string, caret: number): TextState | null {
   };
 }
 
+/**
+ * A task box as a field shows it: blank, as long as the `- [ ]` it stands
+ * for, with the box itself drawn there (see TaskBoxes). So the Markdown is
+ * never seen, every caret position is the same in both, and, being the same
+ * five spaces in another order, ticked is exactly as wide as not. The odd
+ * one has next to no width in our font (see assets/fonts), or the plain ones
+ * would add up to far more than a box.
+ */
+const BLANK = {
+  open: '\u2006\u2006 \u2006 ',
+  ticked: '\u2006\u2006  \u2006',
+};
+/** The boxes that are drawn: those with room to write after them. */
+const WRITTEN = /^([ \t]*)[-*+] \[([ xX])\](?= )/gm;
+const SHOWN = new RegExp(
+  `^([ \\t]*)(${BLANK.open}|${BLANK.ticked})(?= )`,
+  'gm'
+);
+
+/** A note as its field shows it: its boxes left blank. */
+export const showBoxes = (text: string): string =>
+  text.replace(
+    WRITTEN,
+    (_, indent: string, mark: string) =>
+      indent + (mark === ' ' ? BLANK.open : BLANK.ticked)
+  );
+
+/**
+ * The note behind what its field shows now, given the note as it was. What
+ * was there is as it was; blanks typed (pasted, or brought back by the
+ * browser's undo) are boxes again.
+ */
+export function readBoxes(prev: string, shown: string): string {
+  const { index, removed, inserted } = diffEdit(showBoxes(prev), shown);
+  const read = shown.replace(
+    SHOWN,
+    (_, indent: string, blank: string) =>
+      indent + (blank === BLANK.open ? '- [ ]' : '- [x]')
+  );
+  return (
+    prev.slice(0, index) +
+    read.slice(index, index + inserted.length) +
+    prev.slice(index + removed)
+  );
+}
+
 /** How far into a line its box goes, the space after it too; 0 without one. */
-const boxLength = (line: string): number => BOX.exec(line)?.[0].length ?? 0;
+const boxLength = (line: string): number =>
+  /^[ \t]*[-*+] \[[ xX]\] +/.exec(line)?.[0].length ?? 0;
 
 const lineAt = (text: string, from: number): string => {
   const to = text.indexOf('\n', from);
@@ -185,7 +232,7 @@ export function removeBox(text: string, caret: number): TextState | null {
 
 /**
  * Where a caret that went `from` one spot `to` another belongs when boxes are
- * drawn over their `- [ ]`: never inside one, but after it, or stepping back
+ * drawn in place of their `- [ ]`: never inside one, but after it, or stepping back
  * out of one, at the end of the line above.
  */
 export function outsideBox(text: string, from: number, to: number): number {
@@ -209,14 +256,14 @@ export type TaskLine = {
 /** A note's lines down to its last task; none when it has no tasks. */
 export function taskLines(text: string): TaskLine[] {
   const lines = text.split('\n').map((line): TaskLine => {
-    const m = /^(\s*)([-*+]\s+\[([ xX])\])(?:\s+(.*))?$/.exec(line);
+    const m = /^([ \t]*)([-*+] \[([ xX])\]) +(.*)$/.exec(line);
     return {
       line,
       task: m && {
         indent: m[1],
         marker: m[2],
         checked: m[3] !== ' ',
-        label: m[4] ?? '',
+        label: m[4],
       },
     };
   });

@@ -1,7 +1,9 @@
-import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 
-import { Fonts, ThemeColor } from '@/constants/theme';
+import { FontFamily, ThemeColor, bold } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+
+import type { TextProps, TextStyle } from 'react-native';
 
 export type ThemedTextProps = TextProps & {
   type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'code';
@@ -15,22 +17,12 @@ export function ThemedText({
   ...rest
 }: ThemedTextProps) {
   const theme = useTheme();
+  const color = theme[themeColor ?? 'text'];
+  const own = [{ color, fontFamily: FontFamily }, styles[type], style];
+  const { fontWeight, color: shown } = StyleSheet.flatten<TextStyle>(own);
+  const heavy = fontWeight === 'bold' || Number(fontWeight) >= 600;
 
-  return (
-    <Text
-      style={[
-        { color: theme[themeColor ?? 'text'], fontFamily: Fonts.sans },
-        type === 'default' && styles.default,
-        type === 'title' && styles.title,
-        type === 'small' && styles.small,
-        type === 'smallBold' && styles.smallBold,
-        type === 'subtitle' && styles.subtitle,
-        type === 'code' && styles.code,
-        style,
-      ]}
-      {...rest}
-    />
-  );
+  return <Text style={[own, heavy && bold(shown ?? color)]} {...rest} />;
 }
 
 const styles = StyleSheet.create({
@@ -60,8 +52,7 @@ const styles = StyleSheet.create({
     fontWeight: 600,
   },
   code: {
-    fontFamily: Fonts.mono,
-    fontWeight: Platform.select({ android: 700 }) ?? 500,
+    fontWeight: 500,
     fontSize: 12,
   },
 });

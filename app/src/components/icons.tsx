@@ -1,100 +1,70 @@
-// Basil icons (https://icon-sets.iconify.design/basil/) rendered in-app as React
-// Native SVG. Path data lives in constants/icon-paths. Props mirror the old
-// lucide API (`size`, `color`) to keep call sites simple.
+// The app's icons, from constants/icon-paths, as React Native SVG.
 import { SvgXml } from 'react-native-svg';
 
 import {
-  AddOutlineBody,
   AlertBody,
   AttachBody,
-  FileBody,
   BreakBody,
-  CheckBody,
   CameraBody,
-  PhotoBody,
+  CanvasBody,
+  CheckBody,
   CheckboxBody,
   CopyBody,
-  LeafIconBodies,
+  FileBody,
   LinkBody,
   MinusBody,
+  NotesBody,
+  PhotoBody,
   PlayBody,
   PlusBody,
   TrashBody,
   UndoBody,
+  LeafIconBodies,
+  TASK_VIEW,
+  TaskDoneBody,
+  TaskOpenBody,
 } from '@/constants/icon-paths';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 
 type IconProps = { size?: number; color: string };
 
-const svg = (body: string, size: number, color: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}">${body.replace(
+const svg = (body: string, size: number, color: string, view = '0 0 24 24') =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}" width="${size}" height="${size}">${body.replace(
     /currentColor/g,
     color
   )}</svg>`;
 
-export function AddIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(AddOutlineBody, size, color)} />;
-}
+const icon = (body: string) =>
+  function Icon({ size = 24, color }: IconProps) {
+    return <SvgXml xml={svg(body, size, color)} />;
+  };
 
-export function MinusIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(MinusBody, size, color)} />;
-}
+export const AlertIcon = icon(AlertBody);
+export const AttachIcon = icon(AttachBody);
+export const BreakIcon = icon(BreakBody);
+export const CameraIcon = icon(CameraBody);
+export const CanvasIcon = icon(CanvasBody);
+export const CheckIcon = icon(CheckBody);
+export const CheckboxIcon = icon(CheckboxBody);
+export const CopyIcon = icon(CopyBody);
+export const FileIcon = icon(FileBody);
+export const LinkIcon = icon(LinkBody);
+export const MinusIcon = icon(MinusBody);
+export const NotesIcon = icon(NotesBody);
+export const PhotoIcon = icon(PhotoBody);
+export const PlayIcon = icon(PlayBody);
+export const PlusIcon = icon(PlusBody);
+export const TrashIcon = icon(TrashBody);
+export const UndoIcon = icon(UndoBody);
 
-export function PlusIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(PlusBody, size, color)} />;
-}
-
-export function CheckboxIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(CheckboxBody, size, color)} />;
-}
-
-export function BreakIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(BreakBody, size, color)} />;
-}
-
-export function PhotoIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(PhotoBody, size, color)} />;
-}
-
-export function CameraIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(CameraBody, size, color)} />;
-}
-
-export function AttachIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(AttachBody, size, color)} />;
-}
-
-export function FileIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(FileBody, size, color)} />;
-}
-
-export function CheckIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(CheckBody, size, color)} />;
-}
-
-export function AlertIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(AlertBody, size, color)} />;
-}
-
-export function TrashIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(TrashBody, size, color)} />;
-}
-
-export function CopyIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(CopyBody, size, color)} />;
-}
-
-export function LinkIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(LinkBody, size, color)} />;
-}
-
-export function PlayIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(PlayBody, size, color)} />;
-}
-
-export function UndoIcon({ size = 24, color }: IconProps) {
-  return <SvgXml xml={svg(UndoBody, size, color)} />;
+export function TaskIcon({
+  checked,
+  size = 24,
+  color,
+}: IconProps & { checked: boolean }) {
+  const body = checked ? TaskDoneBody : TaskOpenBody;
+  return <SvgXml xml={svg(body, size, color, TASK_VIEW)} />;
 }
 
 /**

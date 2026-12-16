@@ -11,7 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
-import { AccentTint, Fonts, Spacing } from '@/constants/theme';
+import { AccentTint, FontFamily, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
@@ -777,11 +777,6 @@ export function Notepad({
                   item={item}
                   selected={item.id === selectedId}
                   style={textStyle}
-                  background={
-                    lit === item.id
-                      ? theme.backgroundSelected
-                      : theme.background
-                  }
                   placeholder={
                     item === shown.at(-1) ? 'Start typing…' : undefined
                   }
@@ -852,7 +847,6 @@ function TextChunk({
   item,
   selected,
   style,
-  background,
   placeholder,
   placeholderColor,
   autoFocus,
@@ -866,7 +860,6 @@ function TextChunk({
   item: TextItem;
   selected: boolean;
   style: TextStyle[];
-  background: string;
   placeholder: string | undefined;
   placeholderColor: string;
   autoFocus: boolean;
@@ -904,7 +897,6 @@ function TextChunk({
               field.current = input;
               register(input);
             }}
-            boxed
             value={item.text}
             onChangeText={onChange}
             onKeyPress={onKeyPress}
@@ -944,12 +936,7 @@ function TextChunk({
             ]}
           />
           {!framed && (
-            <TaskBoxes
-              text={item.text}
-              style={style}
-              background={background}
-              onToggle={toggle}
-            />
+            <TaskBoxes text={item.text} style={style} onToggle={toggle} />
           )}
         </View>
       )}
@@ -989,7 +976,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   text: {
-    fontFamily: Fonts.sans,
+    fontFamily: FontFamily,
     fontSize: FONT_SIZE,
     lineHeight: LINE_HEIGHT,
     minHeight: LINE_HEIGHT,

@@ -9,19 +9,23 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { ThemedView } from '@/components/themed-view';
-import { Fonts, PlaceholderColor, Spacing } from '@/constants/theme';
+import { FontFamily, PlaceholderColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { GRID } from '@/notes/canvas-math';
 import { soleLink, videoOf } from '@/notes/links';
+import { toggleTask } from '@/notes/markdown';
+import { showBoxes } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CardMarkdown } from './card-markdown';
-import { setCaret } from './field-caret';
+import { applyEdit } from './apply-edit';
+import { caretOf, setCaret } from './field-caret';
 import { FileCard, openOrSay } from './file-card';
 import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
+import { TaskBoxes } from './task-boxes';
 import { VideoCard, videoSize } from './video-card';
 
 import type { Rect } from '@/notes/canvas-math';
@@ -200,6 +204,7 @@ function ImageCard({ hash }: { hash: string }) {
 /** Card text never shrinks: a long note makes its card taller instead. */
 const FONT_SIZE = 25;
 const LINE_HEIGHT = 1.4;
+const TASK_SIZE = 26;
 const CARD_PADDING = Spacing.two + Spacing.one;
 const CARD_BORDER = StyleSheet.hairlineWidth;
 
@@ -270,7 +275,7 @@ function TextCard({
             onLayout={measure}
           >
             {/* A trailing newline needs something after it to take a line. */}
-            {`${text}\u200b`}
+            {`${showBoxes(text)}\u200b`}
           </Text>
           <CardEditor
             text={text}
@@ -326,6 +331,14 @@ function CardEditor({
   onEditEnd: () => void;
 }) {
   const field = useRef<TextInput>(null);
+  // As if typed, so the caret stays where it is.
+  const toggle = (line: number) => {
+    const next = toggleTask(text, line);
+    const caret = caretOf(field.current);
+    if (field.current && caret)
+      applyEdit(field.current, text, { text: next, ...caret }, onEdit);
+    else onEdit(next);
+  };
   useEffect(() => {
     const input = field.current;
     if (!input) return;
@@ -335,19 +348,28 @@ function CardEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <NoteInput
-      ref={field}
-      value={text}
-      onChangeText={onEdit}
-      onBlur={onEditEnd}
-      onKeyPress={(e) => {
-        if (e.nativeEvent.key === 'Escape') field.current?.blur();
-      }}
-      multiline
-      scrollEnabled={false}
-      textAlignVertical="top"
-      style={[styles.text, styles.editor, { color }]}
-    />
+    <View style={styles.editor}>
+      <NoteInput
+        ref={field}
+        value={text}
+        onChangeText={onEdit}
+        onBlur={onEditEnd}
+        onKeyPress={(e) => {
+          if (e.nativeEvent.key === 'Escape') field.current?.blur();
+        }}
+        multiline
+        scrollEnabled={false}
+        textAlignVertical="top"
+        textBreakStrategy="simple"
+        style={[styles.text, styles.field, { color }]}
+      />
+      <TaskBoxes
+        text={text}
+        style={styles.text}
+        size={TASK_SIZE}
+        onToggle={toggle}
+      />
+    </View>
   );
 }
 
@@ -403,7 +425,7 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   text: {
-    fontFamily: Fonts.sans,
+    fontFamily: FontFamily,
     fontSize: FONT_SIZE,
     lineHeight: FONT_SIZE * LINE_HEIGHT,
   },
@@ -421,6 +443,9 @@ const styles = StyleSheet.create({
     right: CARD_PADDING,
     top: CARD_PADDING,
     bottom: CARD_PADDING,
+  },
+  field: {
+    flex: 1,
     padding: 0,
     ...editorWeb,
   },

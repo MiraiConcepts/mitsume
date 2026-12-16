@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { Fonts, Spacing } from '@/constants/theme';
+import { FontFamily, Spacing, bold } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { parseMarkdown } from '@/notes/markdown';
 
@@ -37,13 +37,12 @@ export function CardMarkdown({
   const blocks = useMemo(() => parseMarkdown(text), [text]);
   const base: TextStyle = {
     color: theme.text,
-    fontFamily: Fonts.sans,
+    fontFamily: FontFamily,
     fontSize,
     lineHeight,
   };
   const marker: TextStyle = { ...base, color: theme.textSecondary };
   const codeStyle: TextStyle = {
-    fontFamily: Fonts.mono,
     backgroundColor: theme.background,
   };
   const indentFor = (indent: number): ViewStyle => ({
@@ -59,7 +58,7 @@ export function CardMarkdown({
           onPress: () => onOpen?.(span.link!),
         })}
         style={[
-          span.bold && styles.bold,
+          span.bold && bold(span.link === undefined ? theme.text : theme.link),
           span.italic && styles.italic,
           span.code && codeStyle,
           span.link !== undefined && [{ color: theme.link }, styles.link],
@@ -80,7 +79,7 @@ export function CardMarkdown({
             key={block.line}
             style={[
               base,
-              styles.bold,
+              bold(theme.text),
               { fontSize: size, lineHeight: size * (lineHeight / fontSize) },
             ]}
           >
@@ -178,11 +177,9 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
-  bold: {
-    fontFamily: Fonts.bold,
-  },
   italic: {
-    fontStyle: 'italic',
+    // Android has none for our font, and would take the phone's own.
+    fontStyle: Platform.OS === 'android' ? 'normal' : 'italic',
   },
   link: {
     textDecorationLine: 'underline',

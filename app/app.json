@@ -33,10 +33,7 @@
       [
         "expo-font",
         {
-          "fonts": [
-            "./assets/fonts/Satoshi.otf",
-            "./assets/fonts/Satoshi_bold.otf"
-          ]
+          "fonts": ["./assets/fonts/IoskeleyMono.ttf"]
         }
       ],
       [

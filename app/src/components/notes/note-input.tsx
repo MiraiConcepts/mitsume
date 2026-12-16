@@ -1,10 +1,17 @@
 import { useEffect, useImperativeHandle, useRef } from 'react';
 import { Platform, TextInput } from 'react-native';
 
-import { assistChange, assistKey, outsideBox } from '@/notes/text-edit';
+import {
+  assistChange,
+  assistKey,
+  outsideBox,
+  readBoxes,
+  showBoxes,
+} from '@/notes/text-edit';
 
 import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
+import { useCopyBoxes } from './use-copy-boxes';
 import { caretOf, setCaret } from './field-caret';
 
 import type { Selection } from '@/notes/text-edit';
@@ -14,7 +21,9 @@ import type { TextInputProps } from 'react-native';
 /**
  * The text field every note is typed in, in the notes and on a card. It adds
  * what typing a note needs on top of a plain field: lists that continue on
- * Enter, `[]` + Space for a task box, and the keyboard shortcuts.
+ * Enter, `[]` + Space for a task box, and the keyboard shortcuts. `value` is
+ * the note's Markdown; in the field its task boxes are blank, for TaskBoxes
+ * to draw over, and every position is the same in both.
  */
 export function NoteInput({
   ref,
@@ -24,14 +33,11 @@ export function NoteInput({
   onSelectionChange,
   onFocus,
   onBlur,
-  boxed = false,
   ...props
 }: Omit<TextInputProps, 'value' | 'onChangeText'> & {
   ref?: Ref<TextInput>;
   value: string;
   onChangeText: (text: string) => void;
-  /** Boxes are drawn over the `- [ ]`s, so the caret stays out of those. */
-  boxed?: boolean;
 }) {
   const hub = useEditorHub();
   const field = useRef<TextInput>(null);
@@ -62,16 +68,30 @@ export function NoteInput({
   const settled = useRef(0);
   const keepOutOfBoxes = () => {
     const at = caretOf(field.current) ?? caret.current;
-    if (!field.current || !at || at.start !== at.end) return;
+    if (!field.current || !at) return;
     // On web the field is ahead of what has been rendered.
     const { value: typed } = field.current as unknown as { value?: string };
-    const text = typed ?? live.current.value;
+    const text =
+      typed === undefined
+        ? live.current.value
+        : readBoxes(live.current.value, typed);
+    if (at.start !== at.end) {
+      // The browser's undo selects what it brought back, in a box if that was
+      // a tick; any other selection is yours.
+      const after = outsideBox(text, -1, at.end);
+      if (after > at.end && after === outsideBox(text, -1, at.start))
+        setCaret(field.current, after);
+      return;
+    }
     const to = outsideBox(text, settled.current, at.start);
     settled.current = to;
     if (to !== at.start) setCaret(field.current, to);
   };
 
-  const onChange = (next: string) => {
+  const shown = showBoxes(value);
+  useCopyBoxes(field, () => live.current.value);
+  const onChange = (typed: string) => {
+    const next = readBoxes(value, typed);
     const assisted =
       Platform.OS === 'web'
         ? null
@@ -79,13 +99,22 @@ export function NoteInput({
     if (assisted && field.current)
       applyEdit(field.current, next, assisted, onChangeText);
     else onChangeText(next);
+    const at = caretOf(field.current);
+    if (!at) return;
+    // On web, once drawn: a box pasted as Markdown has gone blank, which loses
+    // the caret, and undo leaves what it brought back selected, untold.
+    const blanked = showBoxes(next) !== typed;
+    requestAnimationFrame(() => {
+      if (blanked && field.current) setCaret(field.current, at.start, at.end);
+      keepOutOfBoxes();
+    });
   };
 
   return (
     <TextInput
       {...props}
       ref={field}
-      value={value}
+      value={shown}
       onChangeText={onChange}
       onKeyPress={(e) => {
         onKeyPress?.(e);
@@ -113,7 +142,6 @@ export function NoteInput({
       onSelectionChange={(e) => {
         caret.current = e.nativeEvent.selection;
         onSelectionChange?.(e);
-        if (!boxed) return;
         // Android tells before the text the caret is in has come through.
         if (Platform.OS === 'web') keepOutOfBoxes();
         else requestAnimationFrame(keepOutOfBoxes);
