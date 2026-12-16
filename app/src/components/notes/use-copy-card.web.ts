@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { copyImage } from '@/notes/copy-image.web';
 import { soleLink } from '@/notes/links';
-import { isTextItem } from '@/notes/types';
+import { isFileItem, isTextItem } from '@/notes/types';
 import { showToast } from '@/utils/toast';
 
 import { isEditable } from './is-editable';
@@ -10,6 +10,10 @@ import { isEditable } from './is-editable';
 import type { CanvasItem } from '@/notes/types';
 
 const copy = async (item: CanvasItem): Promise<string> => {
+  if (isFileItem(item)) {
+    await navigator.clipboard.writeText(item.name);
+    return 'File name copied';
+  }
   if (!isTextItem(item)) {
     await copyImage(item);
     return 'Image copied';

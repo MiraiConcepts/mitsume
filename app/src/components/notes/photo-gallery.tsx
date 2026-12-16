@@ -5,8 +5,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { PlaceholderColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { masonry } from '@/notes/masonry';
+import { isFileItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 
+import { FileRow } from './file-card';
 import { SelectedEdge } from './selected-edge';
 
 import type { ImageItem } from '@/notes/types';
@@ -23,7 +25,8 @@ const sizeOf = ({ displayW: w, displayH: h }: ImageItem) => ({
 
 /**
  * The photos of a section of the notes, side by side: small, as each is on
- * the canvas too. Pressing one shows it there.
+ * the canvas too. Pressing one shows it there. Attached files follow them,
+ * each in a row of its own; pressing one opens it.
  */
 export function PhotoGallery({
   photos,
@@ -37,21 +40,37 @@ export function PhotoGallery({
   /** Hears each photo's view, to scroll to it. */
   register: (id: string, view: View | null) => void;
 }) {
-  const columns = useMemo(() => masonry(photos, COLUMNS, sizeOf), [photos]);
+  const columns = useMemo(() => {
+    const pictures = photos.filter((photo) => !isFileItem(photo));
+    return pictures.length > 0 ? masonry(pictures, COLUMNS, sizeOf) : [];
+  }, [photos]);
   return (
-    <View style={styles.columns}>
-      {columns.map((column, index) => (
-        <View key={index} style={styles.column}>
-          {column.map((photo) => (
-            <Photo
-              key={photo.id}
-              photo={photo}
-              selected={photo.id === selectedId}
-              onPress={() => onPress(photo.id)}
-              register={(view) => register(photo.id, view)}
-            />
+    <View style={styles.gallery}>
+      {columns.length > 0 && (
+        <View style={styles.columns}>
+          {columns.map((column, index) => (
+            <View key={index} style={styles.column}>
+              {column.map((photo) => (
+                <Photo
+                  key={photo.id}
+                  photo={photo}
+                  selected={photo.id === selectedId}
+                  onPress={() => onPress(photo.id)}
+                  register={(view) => register(photo.id, view)}
+                />
+              ))}
+            </View>
           ))}
         </View>
+      )}
+      {photos.filter(isFileItem).map((file) => (
+        <FileRow
+          key={file.id}
+          file={file}
+          selected={file.id === selectedId}
+          onPress={() => onPress(file.id)}
+          register={(view) => register(file.id, view)}
+        />
       ))}
     </View>
   );
@@ -92,6 +111,10 @@ function Photo({
 }
 
 const styles = StyleSheet.create({
+  gallery: {
+    gap: Spacing.two,
+    pointerEvents: 'box-none',
+  },
   columns: {
     flexDirection: 'row',
     gap: Spacing.two,

@@ -13,12 +13,13 @@ import { Fonts, PlaceholderColor, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { GRID } from '@/notes/canvas-math';
 import { soleLink, videoOf } from '@/notes/links';
-import { isTextItem } from '@/notes/types';
+import { isFileItem, isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CardMarkdown } from './card-markdown';
 import { setCaret } from './field-caret';
+import { FileCard, openOrSay } from './file-card';
 import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
 import { VideoCard, videoSize } from './video-card';
@@ -164,6 +165,13 @@ export function CanvasItem({
             onToggle={(line) => onToggle(item.id, line)}
             onPlay={play}
             onOpen={open}
+          />
+        ) : isFileItem(item) ? (
+          <FileCard
+            file={item}
+            onOpen={() => {
+              if (!dragged.current) openOrSay(item);
+            }}
           />
         ) : (
           <ImageCard hash={item.displayHash} />

@@ -75,6 +75,9 @@ export async function removeBlob(hash: string): Promise<void> {
   await d.delete(STORE, hash);
 }
 
+/** Hashes of the deleted blobs that could still be brought back. */
+export const trashedHashes = (): string[] => [...sessionTrash.keys()];
+
 /** Hashes still waiting to reach the server. */
 export async function pendingHashes(): Promise<string[]> {
   const d = await db();

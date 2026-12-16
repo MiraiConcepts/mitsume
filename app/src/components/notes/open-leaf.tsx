@@ -7,9 +7,13 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { deleteCardsWithBlobs, deleteItemWithBlobs } from '@/notes/delete-item';
+import {
+  deleteCardsWithBlobs,
+  deleteItemWithBlobs,
+  restoreBlobs,
+} from '@/notes/delete-item';
 import { copyImage } from '@/notes/copy-image';
-import { isTextItem } from '@/notes/types';
+import { isFileItem, isTextItem } from '@/notes/types';
 import { copyText } from '@/utils/copy-text';
 import { showToast } from '@/utils/toast';
 
@@ -17,7 +21,7 @@ import { CanvasView } from './canvas-view';
 import { Notepad } from './notepad';
 import { useCopyCard } from './use-copy-card';
 import { NOTES_ID, useSelectAll } from './use-select-all';
-import { usePasteImages } from './use-paste';
+import { usePhotoSpot } from './use-photo-spot';
 import { useUndoLast } from './use-undo-last';
 
 import type { Reveal } from './canvas-view';
@@ -27,6 +31,7 @@ import type { Half } from './use-select-all';
 import type { Toast } from '@/utils/toast';
 
 import type { NotesStore } from '@/notes/store';
+import type { IngestedImage } from '@/notes/types';
 import type * as Y from 'yjs';
 
 /**
@@ -99,6 +104,12 @@ export function OpenLeaf({
   );
   useEffect(() => () => undoManager.destroy(), [undoManager]);
 
+  useEffect(() => {
+    const restore = () => void restoreBlobs(store);
+    undoManager.on('stack-item-popped', restore);
+    return () => undoManager.off('stack-item-popped', restore);
+  }, [undoManager, store]);
+
   // Undo takes back the latest step, so a step can offer it only until there
   // is another, or until the leaf closes.
   const last = useRef<{ dismiss: () => void; undo: () => void } | null>(null);
@@ -165,10 +176,15 @@ export function OpenLeaf({
       .filter((item) => item !== undefined)
       .filter((item) => !isTextItem(item));
   const deleteSection = (ids: string[]) => {
-    const message =
-      photosIn(ids).length > 0
-        ? 'Section deleted, photos still on the canvas'
-        : 'Section deleted';
+    const left = photosIn(ids);
+    const files = left.filter(isFileItem).length;
+    const kinds = [
+      files < left.length && 'photos',
+      files > 0 && 'files',
+    ].filter(Boolean);
+    const message = kinds.length
+      ? `Section deleted, ${kinds.join(' and ')} still on the canvas`
+      : 'Section deleted';
     step({ icon: 'trash', message }, () => store.deleteNotes(leafId, ids));
     setSelection(null);
   };
@@ -176,7 +192,7 @@ export function OpenLeaf({
   // clipboard takes no more than one.
   const copySection = (ids: string[]) => {
     const text = store.notesText(leafId, ids);
-    const photos = photosIn(ids);
+    const photos = photosIn(ids).filter((item) => !isFileItem(item));
     if (!text && photos.length !== 1) {
       const message = photos.length
         ? 'Photos copy one at a time: click one, then copy'
@@ -224,7 +240,7 @@ export function OpenLeaf({
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const revealed = useCallback(() => setReveal(null), []);
 
-  /** Where photos pasted now will go: after this note (see addPhotos). */
+  /** Where photos or files added now will go: after this note. */
   const photosAfter = useCallback(
     (after: string | null | undefined, select = false): PlacePhotos =>
       (images) => {
@@ -233,10 +249,7 @@ export function OpenLeaf({
         const ids = step(
           {
             icon: 'check',
-            message:
-              images.length === 1
-                ? 'Photo added'
-                : `${images.length} photos added`,
+            message: added(images),
           },
           () => store.addPhotos(leafId, after, images)
         );
@@ -245,9 +258,9 @@ export function OpenLeaf({
       },
     [store, leafId, step, selectOnCanvas]
   );
-  // Pasted with no field to type in: after the block selected in the notes,
+  // Added with no field to type in: after the block selected in the notes,
   // or on the canvas, whose photos go at the end of the notes.
-  usePasteImages(
+  usePhotoSpot(
     useCallback(
       () =>
         selection?.in === 'notes'
@@ -364,6 +377,16 @@ export function OpenLeaf({
       )}
     </>
   );
+}
+
+/** Says what was added: photos, files or some of each. */
+function added(images: readonly IngestedImage[]): string {
+  const files = images.filter(({ name }) => name !== undefined).length;
+  const what = files === 0 ? 'photo' : files === images.length ? 'file' : null;
+  if (!what) return `${images.length} things added`;
+  return images.length === 1
+    ? `${what === 'photo' ? 'Photo' : 'File'} added`
+    : `${images.length} ${what}s added`;
 }
 
 function BackToNotes({ onPress }: { onPress: () => void }) {

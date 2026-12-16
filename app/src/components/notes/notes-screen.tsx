@@ -24,6 +24,7 @@ import {
   saveLeafView,
 } from '@/notes/viewport-memory';
 
+import { attachPending } from './attach';
 import { DeleteLeafDialog } from './delete-leaf-dialog';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
@@ -95,6 +96,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   // Everything above the shortcut bar is clear of the bottom edge already.
   const aboveBar = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
   const [hub] = useState(createEditorHub);
+  useEffect(() => void attachPending(hub), [hub]);
   const { width } = useWindowDimensions();
   const keyboard = useKeyboardHeight();
   const narrow = width < SPLIT_MIN_WIDTH;

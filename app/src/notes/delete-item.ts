@@ -1,7 +1,8 @@
 import { blobsBaseUrl } from '@/config';
 
-import { removeBlob } from './blob-cache';
+import { getBlob, removeBlob, trashedHashes } from './blob-cache';
 import { isTextItem } from './types';
+import { drainUploads } from './uploader';
 
 import type { NotesStore } from './store';
 
@@ -52,7 +53,22 @@ async function dropUnreferencedBlobs(
   for (const hash of new Set(hashes)) {
     if (store.referencesToHash(hash) > 0) continue;
     await removeBlob(hash);
+    // Undone while that was under way.
+    if (store.referencesToHash(hash) > 0) {
+      await restoreBlobs(store);
+      continue;
+    }
     if (base)
       void fetch(`${base}${hash}`, { method: 'DELETE' }).catch(() => {});
   }
+}
+
+/**
+ * After an undo: takes the bytes of every photo that is back out of the trash
+ * and uploads them again, the originals too, which nothing shows.
+ */
+export async function restoreBlobs(store: NotesStore): Promise<void> {
+  const back = trashedHashes().filter((h) => store.referencesToHash(h) > 0);
+  for (const hash of back) await getBlob(hash);
+  if (back.length > 0) void drainUploads();
 }

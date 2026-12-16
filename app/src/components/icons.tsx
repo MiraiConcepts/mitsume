@@ -6,8 +6,12 @@ import { SvgXml } from 'react-native-svg';
 import {
   AddOutlineBody,
   AlertBody,
+  AttachBody,
+  FileBody,
   BreakBody,
   CheckBody,
+  CameraBody,
+  PhotoBody,
   CheckboxBody,
   CopyBody,
   LeafIconBodies,
@@ -47,6 +51,22 @@ export function CheckboxIcon({ size = 24, color }: IconProps) {
 
 export function BreakIcon({ size = 24, color }: IconProps) {
   return <SvgXml xml={svg(BreakBody, size, color)} />;
+}
+
+export function PhotoIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(PhotoBody, size, color)} />;
+}
+
+export function CameraIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(CameraBody, size, color)} />;
+}
+
+export function AttachIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(AttachBody, size, color)} />;
+}
+
+export function FileIcon({ size = 24, color }: IconProps) {
+  return <SvgXml xml={svg(FileBody, size, color)} />;
 }
 
 export function CheckIcon({ size = 24, color }: IconProps) {

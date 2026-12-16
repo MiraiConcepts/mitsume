@@ -16,7 +16,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
 import { textStart } from '@/notes/text-edit';
-import { isTextItem } from '@/notes/types';
+import { isFileItem, isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
 import { applyEdit } from './apply-edit';
@@ -30,13 +30,14 @@ import {
   windowFocused,
 } from './field-lines';
 import { LinkFrame } from './link-frame';
+import { openOrSay } from './file-card';
 import { NoteInput } from './note-input';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
 import { SectionTools, TOOLS_HEIGHT } from './section-tools';
 import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
-import { usePasteImages } from './use-paste';
+import { usePhotoSpot } from './use-photo-spot';
 import { usePasteLink } from './use-paste-link';
 
 import type { PlacePhotos } from './use-paste';
@@ -519,7 +520,9 @@ export function Notepad({
         : null;
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Enter' && mod && !isTextItem(selectedBlock)) {
-        if (!e.repeat) onShowPhoto(selectedBlock.id);
+        if (e.repeat) return true;
+        if (isFileItem(selectedBlock)) openOrSay(selectedBlock);
+        else onShowPhoto(selectedBlock.id);
         return true;
       }
       if (e.key === 'Enter' && mod) {
@@ -575,7 +578,7 @@ export function Notepad({
     onChange(id, next);
   };
 
-  usePasteImages(
+  usePhotoSpot(
     useCallback(
       () =>
         pasteAfter.current === undefined
@@ -636,6 +639,12 @@ export function Notepad({
   );
   const showTools = (head: string, underLine = starts.has(head)) => {
     const at = underLine ? Spacing.three - TOOLS_HEIGHT / 2 : -TOOLS_HEIGHT;
+    // On web a row says when it changes size, not when it moves, as they all
+    // do when something is added under a short page.
+    if (Platform.OS === 'web') {
+      const row = rows.current.get(head) as unknown as HTMLElement | undefined;
+      if (row) tops.current.set(head, row.offsetTop);
+    }
     const top = Math.max(
       (tops.current.get(head) ?? 0) + at,
       scrollTop.current + Spacing.two
@@ -809,7 +818,9 @@ export function Notepad({
                   selectedId={selectedId}
                   onPress={(id) => {
                     selectBlock(id);
-                    onShowPhoto(id);
+                    const pressed = items[id];
+                    if (pressed && isFileItem(pressed)) openOrSay(pressed);
+                    else onShowPhoto(id);
                   }}
                   register={(id, view) => {
                     if (view) photoViews.current.set(id, view);

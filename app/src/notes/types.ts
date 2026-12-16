@@ -43,6 +43,12 @@ export type ImageItem = Placed & {
   originalHash: string;
   originalMime: string;
   originalSize: number;
+  /**
+   * An attached file rather than a picture: what it's called. It is kept like
+   * a photo in all else (both hashes are its own; displayW/H shape its card),
+   * so whatever holds for a photo's bytes and place holds for it too.
+   */
+  name?: string;
   /** Taken out of the notes; it is only on the canvas. */
   hidden?: boolean;
 };
@@ -59,6 +65,11 @@ export type CanvasItem = ImageItem | TextItem;
 export const isTextItem = (item: CanvasItem): item is TextItem =>
   item.kind === 'text';
 
+export type FileItem = ImageItem & { name: string };
+
+export const isFileItem = (item: CanvasItem): item is FileItem =>
+  !isTextItem(item) && item.name !== undefined;
+
 /** toJSON() of a leaf's items map: itemId → item. */
 export type CanvasItems = Record<string, CanvasItem>;
 
@@ -72,4 +83,5 @@ export type IngestedImage = Pick<
   | 'originalHash'
   | 'originalMime'
   | 'originalSize'
+  | 'name'
 >;

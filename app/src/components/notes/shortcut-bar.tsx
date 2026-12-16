@@ -1,7 +1,13 @@
 import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BreakIcon, CheckboxIcon } from '@/components/icons';
+import {
+  AttachIcon,
+  BreakIcon,
+  CameraIcon,
+  CheckboxIcon,
+  PhotoIcon,
+} from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -9,6 +15,7 @@ import { VersionBadge } from '@/components/version-badge';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+import { attach } from './attach';
 import { SHORTCUT_LABELS, useShortcuts } from './use-shortcuts';
 import { ViewSwitch } from './view-switch';
 
@@ -20,7 +27,8 @@ import type { ReactNode } from 'react';
  * The bar across the foot of the window: what you can do to the note you're
  * typing in. On a wide screen it is a legend, each with the keys for it. On a
  * narrow one (`switcher` given) they are buttons, as a phone has no such
- * keys, beside the switch between the leaf's notes and its canvas.
+ * keys (nor a way to paste photos, so it has buttons for those too), beside
+ * the switch between the leaf's notes and its canvas.
  */
 export function ShortcutBar({
   hub,
@@ -74,6 +82,18 @@ export function ShortcutBar({
         <>
           <ViewSwitch {...switcher} />
           <View style={styles.space} />
+          <Entry
+            label="Take a photo"
+            onPress={() => void attach('camera', hub)}
+          >
+            <CameraIcon color={theme.textSecondary} />
+          </Entry>
+          <Entry label="Add photos" onPress={() => void attach('photos', hub)}>
+            <PhotoIcon color={theme.textSecondary} />
+          </Entry>
+          <Entry label="Attach files" onPress={() => void attach('files', hub)}>
+            <AttachIcon color={theme.textSecondary} />
+          </Entry>
           {entries}
         </>
       ) : (
@@ -104,7 +124,8 @@ function Entry({
       accessibilityLabel={label}
       onPress={onPress}
       focusable={false}
-      hitSlop={Spacing.two}
+      // Side by side, they would reach into each other.
+      hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
       {...keepFocus}
       style={keys ? styles.entry : styles.iconEntry}
     >
@@ -139,7 +160,8 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
   },
   compact: {
-    gap: Spacing.two,
+    // Five buttons, the switch and the version have to fit a phone.
+    gap: Spacing.one,
   },
   entry: {
     flexDirection: 'row',

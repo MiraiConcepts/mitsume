@@ -1,8 +1,11 @@
+import { MOST_BYTES, TooBigError, fileFields } from './files';
 import { DISPLAY_WEBP_QUALITY, renditionPlan } from './ingest-plan';
-import { putBlob } from './blob-cache';
+import { putBlob } from './blob-cache.web';
 import { drainUploads } from './uploader';
 
 import type { IngestedImage } from './types';
+import type { DocumentPickerAsset } from 'expo-document-picker';
+import type { ImagePickerAsset } from 'expo-image-picker';
 
 async function sha256Hex(blob: Blob): Promise<string> {
   const digest = await crypto.subtle.digest(
@@ -61,4 +64,30 @@ export async function ingestImage(file: Blob): Promise<IngestedImage> {
     originalMime,
     originalSize: file.size,
   };
+}
+
+/** The same for a photo from the picker, which on web is a file. */
+export async function ingestPicked(
+  asset: ImagePickerAsset
+): Promise<IngestedImage> {
+  if (!asset.file) throw new Error('the picker gave no file');
+  return ingestImage(asset.file);
+}
+
+/** A picture becomes a photo; any other file is kept as it is. */
+export async function ingestFile(file: File): Promise<IngestedImage> {
+  if (file.type.startsWith('image/')) return ingestImage(file);
+  if (file.size > MOST_BYTES) throw new TooBigError();
+  const hash = await sha256Hex(file);
+  await putBlob(hash, file, false);
+  void drainUploads();
+  return fileFields(hash, file.name, file.type, file.size);
+}
+
+/** The same for one from the picker, which on web is a file. */
+export async function ingestDocument(
+  asset: DocumentPickerAsset
+): Promise<IngestedImage> {
+  if (!asset.file) throw new Error('the picker gave no file');
+  return ingestFile(asset.file);
 }

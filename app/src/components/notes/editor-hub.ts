@@ -4,6 +4,7 @@ import { breakAt, toggleBoxes } from '@/notes/text-edit';
 
 import { applyEdit } from './apply-edit';
 
+import type { PasteScope, PlacePhotos } from './use-paste';
 import type { Selection } from '@/notes/text-edit';
 import type { TextInput } from 'react-native';
 
@@ -13,6 +14,9 @@ export type NoteEditor = {
   selection: () => Selection;
   change: (text: string) => void;
 };
+
+/** Says where photos added now will go; null when that isn't its to say. */
+export type PhotoSpot = () => PlacePhotos | null;
 
 export type EditorHub = ReturnType<typeof createEditorHub>;
 
@@ -26,6 +30,11 @@ export function createEditorHub() {
   // Where to begin when no note has the caret, and what to do once one has.
   let start: (() => void) | null = null;
   let waiting: (() => void) | null = null;
+  // Who says where photos go: for a note being typed in, and otherwise.
+  const spots: Record<PasteScope, Set<PhotoSpot>> = {
+    text: new Set(),
+    page: new Set(),
+  };
   const blurred = (field: TextInput) => {
     if (active === field) active = null;
   };
@@ -60,6 +69,19 @@ export function createEditorHub() {
     blurred,
     /** Whether a note is being typed in, so shortcuts have somewhere to go. */
     typing: () => active !== null,
+
+    addSpot: (scope: PasteScope, spot: PhotoSpot) => {
+      spots[scope].add(spot);
+      return () => void spots[scope].delete(spot);
+    },
+    /** Where photos added now will go: by the note you're in, or the end. */
+    photoSpot: (): PlacePhotos | null => {
+      for (const spot of [...(active ? spots.text : []), ...spots.page]) {
+        const place = spot();
+        if (place) return place;
+      }
+      return null;
+    },
 
     toggleBox: () => {
       const editor = active && editors.get(active);

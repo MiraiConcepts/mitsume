@@ -7,7 +7,7 @@
  * through the closures. Disabled file-wide with that understanding.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   Easing,
@@ -17,7 +17,10 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
+import { TrashIcon } from '@/components/icons';
+import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
+import { Spacing } from '@/constants/theme';
 import {
   FOCUS_ZOOM_MAX,
   HOME_ZOOM,
@@ -44,7 +47,7 @@ import { HighlightRing } from './highlight-ring';
 import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
-import { usePasteImages } from './use-paste';
+import { usePhotoSpot } from './use-photo-spot';
 import { useWheel } from './use-wheel';
 import { ZoomControl } from './zoom-control';
 
@@ -378,8 +381,8 @@ export function CanvasView({
     return Gesture.Simultaneous(pan, pinch, deselect);
   }, [api, handlers]);
 
-  // Pasted while editing a card: they go after its note.
-  usePasteImages(
+  // Added while editing a card: they go after its note.
+  usePhotoSpot(
     useCallback(
       () => (editingId ? photosAfter(editingId) : null),
       [editingId, photosAfter]
@@ -630,6 +633,22 @@ export function CanvasView({
             }
           />
         )}
+        {/* No key for it there. Not on the card, as a file's is too small. */}
+        {Platform.OS !== 'web' && selectedItem && !editingId && (
+          <Tap
+            accessibilityLabel="Delete card"
+            onPress={() => onDelete(selectedItem.id)}
+            style={[
+              styles.delete,
+              {
+                backgroundColor: theme.backgroundElement,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <TrashIcon size={20} color={theme.textSecondary} />
+          </Tap>
+        )}
         <ZoomControl
           percent={zoomPercent}
           onStep={zoomStep}
@@ -642,6 +661,19 @@ export function CanvasView({
 }
 
 const styles = StyleSheet.create({
+  delete: {
+    position: 'absolute',
+    left: Spacing.three,
+    bottom: Spacing.three,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+    // With the zoom control, over every card.
+    zIndex: 1_000_001,
+  },
   root: {
     flex: 1,
   },

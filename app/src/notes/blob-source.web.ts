@@ -1,6 +1,6 @@
 import { blobsBaseUrl } from '@/config';
 
-import { getBlob, putBlob } from './blob-cache';
+import { getBlob, putBlob } from './blob-cache.web';
 
 /**
  * Read path for rendering: local cache first, then the blob server (the

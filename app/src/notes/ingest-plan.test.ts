@@ -22,6 +22,14 @@ describe('renditionPlan', () => {
     expect(plan).toEqual({ reencode: true, w: 1000, h: 1000 });
   });
 
+  it('re-encodes what browsers cannot show, however small', () => {
+    expect(renditionPlan(800, 600, 'image/heic', 100_000)).toEqual({
+      reencode: true,
+      w: 800,
+      h: 600,
+    });
+  });
+
   it('never re-encodes GIFs (animation would flatten)', () => {
     expect(renditionPlan(5000, 5000, 'image/gif', 10_000_000)).toEqual({
       reencode: false,

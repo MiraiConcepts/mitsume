@@ -9,6 +9,9 @@ export const DISPLAY_MAX_EDGE = 2048;
 export const DISPLAY_MAX_BYTES = 512 * 1024;
 export const DISPLAY_WEBP_QUALITY = 0.8;
 
+/** What every browser shows; anything else (a phone's HEIC) needs a copy. */
+const SHOWN_EVERYWHERE = /^image\/(jpeg|png|webp|avif|svg\+xml)$/;
+
 export type RenditionPlan =
   | { reencode: false }
   | { reencode: true; w: number; h: number };
@@ -22,7 +25,11 @@ export function renditionPlan(
   // Re-encoding a GIF would flatten its animation; pass through untouched.
   if (mime === 'image/gif') return { reencode: false };
   const longEdge = Math.max(naturalW, naturalH);
-  if (longEdge <= DISPLAY_MAX_EDGE && bytes <= DISPLAY_MAX_BYTES)
+  if (
+    longEdge <= DISPLAY_MAX_EDGE &&
+    bytes <= DISPLAY_MAX_BYTES &&
+    SHOWN_EVERYWHERE.test(mime)
+  )
     return { reencode: false };
   const scale = Math.min(1, DISPLAY_MAX_EDGE / longEdge);
   return {

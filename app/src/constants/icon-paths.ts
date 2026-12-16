@@ -15,6 +15,17 @@ export const CheckboxBody =
 export const BreakBody =
   '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12h17M6 4v2.5a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4M6 20v-2.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2V20"/></g>';
 
+export const PhotoBody =
+  '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4.5 17l4-4l3 3l3.5-3.5l4.5 4.5"/></g>';
+export const CameraBody =
+  '<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.5h2L9 5h6l1.5 2.5h2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="3"/></g>';
+
+// Tabler's, at the weight of the rest.
+export const AttachBody =
+  '<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="m15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3L18 10a3 3 0 0 0-6-6l-6.5 6.5a4.5 4.5 0 0 0 9 9L21 13"/>';
+export const FileBody =
+  '<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M14 3v4a1 1 0 0 0 1 1h4m-2 13H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2"/>';
+
 // Drawn to match, for the canvas's zoom control.
 export const MinusBody =
   '<path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M6.5 12h11"/>';

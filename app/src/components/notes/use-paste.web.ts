@@ -1,20 +1,18 @@
 import { useEffect } from 'react';
 
-import { ingestImage } from '@/notes/ingest.web';
-import { showToast } from '@/utils/toast';
+import { ingestFile } from '@/notes/ingest.web';
 
 import { isEditable } from './is-editable';
+import { placeReady } from './place-ready';
 
 import type { PasteScope, PlacePhotos } from './use-paste';
 
 export type { PasteScope, PlacePhotos };
 
-const photosOn = (clipboard: DataTransfer | null): File[] => {
-  const files = [...(clipboard?.files ?? [])].filter((f) =>
-    f.type.startsWith('image/')
-  );
+const filesOn = (clipboard: DataTransfer | null): File[] => {
+  const files = [...(clipboard?.files ?? [])];
   if (files.length > 0) return files;
-  // Chromium sometimes has them only here.
+  // Chromium sometimes has photos only here.
   return [...(clipboard?.items ?? [])]
     .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
     .map((item) => item.getAsFile())
@@ -23,8 +21,8 @@ const photosOn = (clipboard: DataTransfer | null): File[] => {
 
 /**
  * Document-level paste listener: image files run through the ingest pipeline
- * (hash + display rendition + upload queue); anything else is silently
- * ignored (user decision). Which pastes it takes: 'page' = anywhere EXCEPT a
+ * (hash + display rendition + upload queue), any other file is attached as it
+ * is, and what is neither is silently ignored. Which pastes it takes: 'page' = anywhere EXCEPT a
  * text field, 'text' = only inside one.
  *
  * `begin` is asked at the keystroke, so the photos go where you were even if
@@ -40,25 +38,11 @@ export function usePasteImages(
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       if (isEditable(e.target) !== (scope === 'text')) return;
-      const files = photosOn(e.clipboardData);
+      const files = filesOn(e.clipboardData);
       const place = files.length > 0 ? begin() : null;
       if (!place) return;
       e.preventDefault();
-      void Promise.allSettled(files.map(ingestImage)).then((results) => {
-        const images = results
-          .filter((result) => result.status === 'fulfilled')
-          .map((result) => result.value);
-        if (images.length > 0) place(images);
-        const failed = files.length - images.length;
-        if (failed > 0)
-          showToast({
-            icon: 'alert',
-            message:
-              failed === 1
-                ? 'Couldn’t add a photo'
-                : `Couldn’t add ${failed} photos`,
-          });
-      });
+      void placeReady(place, files, ingestFile);
     };
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
