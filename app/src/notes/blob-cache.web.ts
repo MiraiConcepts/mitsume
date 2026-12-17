@@ -30,11 +30,15 @@ const db = () =>
  */
 const sessionTrash = new Map<string, CachedBlob>();
 
+/** Added since the app opened: they can be here before the notes have them. */
+export const addedHere = new Set<string>();
+
 export async function putBlob(
   hash: string,
   blob: Blob,
   uploaded: boolean
 ): Promise<void> {
+  if (!uploaded) addedHere.add(hash);
   await (
     await db()
   ).put(
@@ -77,6 +81,18 @@ export async function removeBlob(hash: string): Promise<void> {
 
 /** Hashes of the deleted blobs that could still be brought back. */
 export const trashedHashes = (): string[] => [...sessionTrash.keys()];
+
+/** Hashes of all that is stored here. */
+export const storedHashes = async (): Promise<string[]> =>
+  (await (await db()).getAllKeys(STORE)).map(String);
+
+/** Deletes a blob deleted on another device; one still to upload stays. */
+export async function forgetBlob(hash: string): Promise<void> {
+  const tx = (await db()).transaction(STORE, 'readwrite');
+  const record = (await tx.store.get(hash)) as CachedBlob | undefined;
+  if (record?.uploaded) await tx.store.delete(hash);
+  await tx.done;
+}
 
 /** Hashes still waiting to reach the server. */
 export async function pendingHashes(): Promise<string[]> {

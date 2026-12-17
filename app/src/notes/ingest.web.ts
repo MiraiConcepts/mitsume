@@ -1,6 +1,7 @@
 import { MOST_BYTES, TooBigError, fileFields } from './files';
 import { DISPLAY_WEBP_QUALITY, isAnimated, renditionPlan } from './ingest-plan';
 import { putBlob } from './blob-cache.web';
+import { pastedCopy } from './copied-image';
 import { drainUploads } from './uploader';
 
 import type { IngestedImage } from './types';
@@ -77,7 +78,8 @@ export async function ingestPicked(
 
 /** A picture becomes a photo; any other file is kept as it is. */
 export async function ingestFile(file: File): Promise<IngestedImage> {
-  if (file.type.startsWith('image/')) return ingestImage(file);
+  if (file.type.startsWith('image/'))
+    return (await pastedCopy(file).catch(() => null)) ?? ingestImage(file);
   if (file.size > MOST_BYTES) throw new TooBigError();
   const hash = await sha256Hex(file);
   await putBlob(hash, file, false);

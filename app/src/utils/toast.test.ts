@@ -3,7 +3,7 @@ import { currentToast, showToast, subscribeToToast } from './toast';
 describe('showToast', () => {
   it('shows one at a time, the latest', () => {
     showToast({ icon: 'check', message: 'one' });
-    showToast({ icon: 'trash', message: 'two' });
+    showToast({ icon: 'archive', message: 'two' });
     expect(currentToast()?.message).toBe('two');
   });
 

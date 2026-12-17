@@ -123,11 +123,11 @@ export function Notepad({
   selectedSection,
   onSelect,
   onEnter,
-  onDelete,
+  onArchive,
   photosAfter,
   onAddLink,
   onCopySection,
-  onDeleteSection,
+  onArchiveSection,
   onShowPhoto,
   photosOnCanvas,
   spotlight,
@@ -143,14 +143,14 @@ export function Notepad({
   onSelect: (id: string | null) => void;
   /** The caret is in this note now (null: on the empty page). */
   onEnter: (id: string | null) => void;
-  onDelete: (id: string) => void;
+  onArchive: (id: string) => void;
   /** Places photos pasted into the notes after this chunk (null = the top). */
   photosAfter: (id: string | null) => PlacePhotos;
   /** Makes a pasted link a chunk of its own (see addLink in the store). */
   onAddLink: (id: string | null, caret: number, link: string) => AddedLink;
   /** With the ids of all its chunks. */
   onCopySection: (ids: string[]) => void;
-  onDeleteSection: (ids: string[]) => void;
+  onArchiveSection: (ids: string[]) => void;
   /** Goes to a photo on the canvas. */
   onShowPhoto: (id: string) => void;
   /** That shows it on the canvas beside the notes. */
@@ -519,13 +519,12 @@ export function Notepad({
   const gallery = selectedRow ? (photosOf.get(selectedRow.id) ?? []) : [];
   const photoIndex = gallery.findIndex((photo) => photo.id === selectedId);
   const selectedBlock = photoIndex < 0 ? selectedRow : gallery[photoIndex];
-  // Deletes the selected block (a photo only from the notes: its card stays),
-  // and leaves you next to where it was.
-  const deleteBlock = () => {
+  // Archives the selected block, and leaves you next to where it was.
+  const archiveBlock = () => {
     const prev = chunks[selectedIndex - 1];
     const next = chunks[selectedIndex + 1];
     const beside = gallery[photoIndex - 1] ?? gallery[photoIndex + 1];
-    onDelete(selectedBlock.id);
+    onArchive(selectedBlock.id);
     if (beside) selectBlock(beside.id);
     else if (prev && !isBlock(prev))
       focusNote(prev.id, (prev as TextItem).text.length);
@@ -578,7 +577,7 @@ export function Notepad({
         case 'Backspace':
         case 'Delete':
           // Holding the key down to clear text must stop at a card.
-          if (!e.repeat) deleteBlock();
+          if (!e.repeat) archiveBlock();
           return true;
         case 'Escape':
           onSelect(null);
@@ -652,13 +651,21 @@ export function Notepad({
   const topOf = (id: string, index: number) =>
     starts.has(id) ? 2 * Spacing.three + 1 : index > 0 ? GAP : 0;
 
-  // Copy and delete for the section under the pointer, by its first row:
+  // Copy and archive for the section under the pointer, by its first row:
   // across the line above it, over nothing in it, or once that has scrolled
   // away at the top of what's in sight.
   const [tools, setTools] = useState<{ head: string; top: number } | null>(
     null
   );
+  // Whose they are right now: a scroll event can come with the render before
+  // the pointer got to another section, and must not bring back the last one.
+  const toolsOf = useRef<string | null>(null);
+  const hideTools = () => {
+    toolsOf.current = null;
+    setTools(null);
+  };
   const showTools = (head: string, underLine = starts.has(head)) => {
+    toolsOf.current = head;
     const at = underLine ? Spacing.three - TOOLS_HEIGHT / 2 : -TOOLS_HEIGHT;
     const top = Math.max(
       (rowTop(head) ?? 0) + at,
@@ -697,7 +704,7 @@ export function Notepad({
           const { contentOffset, contentSize, layoutMeasurement } =
             e.nativeEvent;
           scrollTop.current = contentOffset.y;
-          if (tools) showTools(tools.head);
+          if (toolsOf.current) showTools(toolsOf.current);
           atEnd.current =
             contentOffset.y + layoutMeasurement.height >=
             contentSize.height - AT_END_SLOP;
@@ -740,7 +747,7 @@ export function Notepad({
               }}
               onPointerLeave={(e) => {
                 // A finger leaves by lifting; its tap still shows the tools.
-                if (e.nativeEvent.pointerType !== 'touch') setTools(null);
+                if (e.nativeEvent.pointerType !== 'touch') hideTools();
               }}
               onLayout={(e) => {
                 tops.current.set(item.id, e.nativeEvent.layout.y);
@@ -748,7 +755,7 @@ export function Notepad({
                 // Where you write may have become a section of its own.
                 if (Platform.OS !== 'web' && pasteAfter.current === item.id)
                   showTools(headOf(index));
-                else if (tools?.head === item.id) showTools(item.id);
+                else if (toolsOf.current === item.id) showTools(item.id);
               }}
             >
               {/* Behind the rest of the row, for presses beside it. */}
@@ -856,10 +863,10 @@ export function Notepad({
             top={tools.top}
             right={Spacing.four + insets.right}
             onHover={() => showTools(tools.head)}
-            onLeave={() => setTools(null)}
+            onLeave={hideTools}
             onCopy={() => onCopySection(store.sectionOf(leafId, tools.head))}
-            onDelete={() =>
-              onDeleteSection(store.sectionOf(leafId, tools.head))
+            onArchive={() =>
+              onArchiveSection(store.sectionOf(leafId, tools.head))
             }
           />
         )}

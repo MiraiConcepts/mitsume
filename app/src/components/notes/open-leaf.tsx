@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -6,13 +6,11 @@ import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
-import {
-  deleteCardsWithBlobs,
-  deleteItemWithBlobs,
-  deleteNotesWithBlobs,
-  restoreBlobs,
-} from '@/notes/delete-item';
+import { restoreBlobs } from '@/notes/delete-item';
 import { copyImage } from '@/notes/copy-image';
+import { soleLink } from '@/notes/links';
+import { saveOriginal } from '@/notes/save-original';
+import { canShare, sharePhoto } from '@/notes/share-photo';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { copyText } from '@/utils/copy-text';
 import { showToast } from '@/utils/toast';
@@ -20,19 +18,24 @@ import { showToast } from '@/utils/toast';
 import { CanvasView } from './canvas-view';
 import { Notepad } from './notepad';
 import { PhotoViewer } from './photo-viewer';
-import { useCopyCard } from './use-copy-card';
+import { actionsFor } from './photo-actions';
+import { PhotoMenu } from './photo-menu';
+import { useCardKeys } from './use-card-keys';
+import { usePhotoMenu } from './use-photo-menu';
 import { NOTES_ID, useSelectAll } from './use-select-all';
 import { usePhotoSpot } from './use-photo-spot';
 import { useUndoLast } from './use-undo-last';
 
 import type { Reveal, Tidying } from './canvas-view';
 import type { Spotlight } from './notepad';
+import type { PhotoAction } from './photo-actions';
+import type { PhotoMenuAt } from './use-photo-menu';
 import type { PlacePhotos } from './use-paste';
 import type { Half } from './use-select-all';
 import type { Toast } from '@/utils/toast';
 
 import type { NotesStore } from '@/notes/store';
-import type { ImageItem, IngestedImage } from '@/notes/types';
+import type { CanvasItem, ImageItem, IngestedImage } from '@/notes/types';
 import type * as Y from 'yjs';
 
 /**
@@ -46,7 +49,7 @@ type Selection = {
 
 /**
  * An open leaf: its notes, its canvas or both, and what the two share — the
- * selection, adding photos, deleting a card, and undoing those. Mount with
+ * selection, adding photos, archiving a card, and undoing those. Mount with
  * key={leafId} — a fresh instance per leaf.
  */
 export function OpenLeaf({
@@ -58,6 +61,7 @@ export function OpenLeaf({
   onView,
   tidying,
   onTidied,
+  onActions,
 }: {
   leafId: string;
   store: NotesStore;
@@ -70,6 +74,8 @@ export function OpenLeaf({
   /** The canvas is to be tidied; `onTidied` once it is. */
   tidying: Tidying | null;
   onTidied: () => void;
+  /** What can be done to the selected photo or file, for the bar. */
+  onActions: (actions: PhotoAction[] | null) => void;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectedId = selection?.id ?? null;
@@ -103,7 +109,7 @@ export function OpenLeaf({
     [selectIn]
   );
 
-  // Undo/redo of canvas steps, deletes from either half included.
+  // Undo/redo of canvas steps, archiving from either half included.
   const [undoManager] = useState<Y.UndoManager>(() =>
     store.createUndoManager(leafId)
   );
@@ -163,7 +169,7 @@ export function OpenLeaf({
     [undoManager]
   );
 
-  const deleteCard = useCallback(
+  const archiveCard = useCallback(
     (id: string) => {
       const item = store.getItem(leafId, id);
       if (!item) return;
@@ -172,9 +178,13 @@ export function OpenLeaf({
         : isFileItem(item)
           ? 'File'
           : 'Photo';
+      const blank = isTextItem(item) && item.text.trim() === '';
       step(
-        { icon: 'trash', message: `${what} deleted` },
-        () => void deleteItemWithBlobs(store, leafId, id)
+        {
+          icon: 'archive',
+          message: `${what} ${blank ? 'removed' : 'archived'}`,
+        },
+        () => store.archiveCards(leafId, [id])
       );
       setSelection(null);
     },
@@ -186,10 +196,9 @@ export function OpenLeaf({
       .map((id) => store.getItem(leafId, id))
       .filter((item) => item !== undefined)
       .filter((item) => !isTextItem(item));
-  const deleteSection = (ids: string[]) => {
-    step(
-      { icon: 'trash', message: 'Section deleted' },
-      () => void deleteNotesWithBlobs(store, leafId, ids)
+  const archiveSection = (ids: string[]) => {
+    step({ icon: 'archive', message: 'Section archived' }, () =>
+      store.archiveCards(leafId, ids)
     );
     setSelection(null);
   };
@@ -204,21 +213,99 @@ export function OpenLeaf({
         : 'Nothing to copy';
       return void showToast({ icon: 'alert', message });
     }
-    const message = !text
-      ? 'Image copied'
-      : photos.length
-        ? 'Text copied, without the photos'
-        : 'Text copied';
-    (text ? copyText(text) : copyImage(photos[0])).then(
+    if (!text) return copyPhoto(photos[0]);
+    const message = photos.length
+      ? 'Text copied, without the photos'
+      : 'Text copied';
+    copyText(text).then(
       () => showToast({ icon: 'check', message }),
       () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
     );
   };
-  const copyPhoto = (photo: ImageItem) =>
-    void copyImage(photo).then(
-      () => showToast({ icon: 'check', message: 'Image copied' }),
+  const savePhoto = useCallback(
+    (item: ImageItem) =>
+      void saveOriginal(item).then(
+        (saved) => {
+          if (saved) showToast({ icon: 'check', message: 'Original saved' });
+        },
+        (error) => {
+          console.warn('mitsume: could not save the original', error);
+          showToast({ icon: 'alert', message: 'Couldn’t save it' });
+        }
+      ),
+    []
+  );
+  const copyPhoto = useCallback(
+    (photo: ImageItem) =>
+      void copyImage(photo).then(
+        ({ still }) =>
+          showToast(
+            still
+              ? {
+                  icon: 'check',
+                  message: 'Copied as a still. Save it to keep it moving',
+                  action: { label: 'Save', onPress: () => savePhoto(photo) },
+                }
+              : { icon: 'check', message: 'Image copied' }
+          ),
+        (error) => {
+          console.warn('mitsume: could not copy the image', error);
+          showToast({ icon: 'alert', message: 'Couldn’t copy it' });
+        }
+      ),
+    [savePhoto]
+  );
+  const copyCard = (item: CanvasItem) => {
+    if (!isTextItem(item) && !isFileItem(item)) return copyPhoto(item);
+    const link = isTextItem(item) ? soleLink(item.text) : null;
+    const text = isTextItem(item) ? (link ?? item.text) : item.name;
+    const message = link
+      ? 'Link copied'
+      : isTextItem(item)
+        ? 'Text copied'
+        : 'File name copied';
+    copyText(text).then(
+      () => showToast({ icon: 'check', message }),
       () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
     );
+  };
+  useCardKeys(() => (selectedId && store.getItem(leafId, selectedId)) || null, {
+    onCopy: copyCard,
+    onSave: savePhoto,
+  });
+
+  // What the bar and a right-click offer for a photo or file.
+  const deeds = useMemo(
+    () => ({
+      copy: copyPhoto,
+      share: canShare ? shareOrSay : undefined,
+      save: savePhoto,
+      archive: archiveCard,
+    }),
+    [copyPhoto, savePhoto, archiveCard]
+  );
+  const actionsOf = useCallback(
+    (id: string | null) => {
+      const item = id === null ? undefined : store.getItem(leafId, id);
+      return item && !isTextItem(item) ? actionsFor(item, deeds) : null;
+    },
+    [store, leafId, deeds]
+  );
+  useEffect(() => {
+    onActions(actionsOf(selectedId));
+    return () => onActions(null);
+  }, [onActions, actionsOf, selectedId]);
+  const [menu, setMenu] = useState<
+    (PhotoMenuAt & { actions: PhotoAction[] }) | null
+  >(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  usePhotoMenu((at) => {
+    const actions = actionsOf(at.id);
+    if (!actions) return false;
+    selectIn(at.half, at.id);
+    setMenu({ ...at, actions });
+    return true;
+  });
   useSelectAll({
     all: all?.half ?? null,
     current: () =>
@@ -235,11 +322,10 @@ export function OpenLeaf({
       setAll({ half, ids });
     },
     onDelete: () => {
-      if (all?.half === 'notes') deleteSection(all.ids);
+      if (all?.half === 'notes') archiveSection(all.ids);
       else
-        step(
-          { icon: 'trash', message: 'All cards deleted' },
-          () => void deleteCardsWithBlobs(store, leafId)
+        step({ icon: 'archive', message: 'All cards archived' }, () =>
+          store.archiveCards(leafId, store.chunkOrder(leafId))
         );
       setAll(null);
     },
@@ -286,13 +372,6 @@ export function OpenLeaf({
         store.addLink(leafId, id, caret, link)
       ),
     [store, leafId, step]
-  );
-
-  useCopyCard(
-    useCallback(
-      () => (selectedId && store.getItem(leafId, selectedId)) || null,
-      [store, leafId, selectedId]
-    )
   );
 
   // The note whose card was last double-clicked; `at` makes a repeat count.
@@ -363,11 +442,11 @@ export function OpenLeaf({
             selectedSection={all?.half === 'notes' ? all.ids : null}
             onSelect={selectInNotes}
             onEnter={enterNote}
-            onDelete={deleteCard}
+            onArchive={archiveCard}
             photosAfter={photosAfter}
             onAddLink={addLink}
             onCopySection={copySection}
-            onDeleteSection={deleteSection}
+            onArchiveSection={archiveSection}
             onShowPhoto={openPhoto}
             photosOnCanvas={showCanvas}
             spotlight={spotlight}
@@ -386,7 +465,7 @@ export function OpenLeaf({
             selectedId={selectedId}
             allSelected={all?.half === 'canvas'}
             onSelect={selectOnCanvas}
-            onDelete={deleteCard}
+            onArchive={archiveCard}
             photosAfter={photosAfter}
             reveal={reveal}
             onRevealed={revealed}
@@ -417,16 +496,32 @@ export function OpenLeaf({
             showOnCanvas(id);
           }}
           onCopy={copyPhoto}
-          onDelete={deleteCard}
+          onShare={canShare ? shareOrSay : undefined}
+          onSave={savePhoto}
+          onArchive={archiveCard}
           onClose={closeViewer}
+        />
+      )}
+      {menu && (
+        <PhotoMenu
+          x={menu.x}
+          y={menu.y}
+          actions={menu.actions}
+          onClose={closeMenu}
         />
       )}
     </>
   );
 }
 
+const shareOrSay = (item: ImageItem) =>
+  void sharePhoto(item).catch((error) => {
+    console.warn('mitsume: could not share', error);
+    showToast({ icon: 'alert', message: 'Couldn’t share it' });
+  });
+
 /** Says what was added: photos, files or some of each. */
-function added(images: readonly IngestedImage[]): string {
+export function added(images: readonly IngestedImage[]): string {
   const files = images.filter(({ name }) => name !== undefined).length;
   const what = files === 0 ? 'photo' : files === images.length ? 'file' : null;
   if (!what) return `${images.length} things added`;

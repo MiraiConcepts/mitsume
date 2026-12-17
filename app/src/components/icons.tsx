@@ -3,6 +3,9 @@ import { SvgXml } from 'react-native-svg';
 
 import {
   AlertBody,
+  ArchiveBody,
+  SaveBody,
+  ShareBody,
   AttachBody,
   BreakBody,
   CameraBody,
@@ -17,7 +20,6 @@ import {
   PhotoBody,
   PlayBody,
   PlusBody,
-  TrashBody,
   UndoBody,
   ChangeIconBody,
   MoveDownBody,
@@ -64,9 +66,11 @@ export const NotesIcon = icon(NotesBody);
 export const PhotoIcon = icon(PhotoBody);
 export const PlayIcon = icon(PlayBody);
 export const PlusIcon = icon(PlusBody);
-export const TrashIcon = icon(TrashBody);
 export const UndoIcon = icon(UndoBody);
 export const ChangeIconIcon = icon(ChangeIconBody);
+export const ArchiveIcon = icon(ArchiveBody);
+export const SaveIcon = icon(SaveBody);
+export const ShareIcon = icon(ShareBody);
 export const TidyIcon = icon(TidyBody);
 export const TidyAllIcon = icon(TidyAllBody);
 export const MoveUpIcon = icon(MoveUpBody);

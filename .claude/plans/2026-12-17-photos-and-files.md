@@ -1,7 +1,7 @@
 # Photos, files and an archive
 
-Status: **agreed in outline, 2026-12-17. Nothing here is built.** Each step
-needs a go.
+Status: **steps 1 to 4 built, 2026-12-17 (v0.1.9); step 5 is not.**
+needed a go.
 
 ## What it is for
 
@@ -25,8 +25,8 @@ You are online nearly always; offline must still work as a notes app.
 - **A GIF copied on the web** is a still in other apps, as browsers allow no
   more. Say so, with Save beside it; also put the moving one on the clipboard as
   HTML, for apps that take that. Pasted back into mitsume it moves.
-- **Save gives the file untouched. Share takes the location out, and turns HEIC
-  into JPEG.**
+- **Save gives the file untouched. Share takes the location out, and never
+  converts**: a HEIC goes as it is, its location too, which can't be taken out.
 - **Sharing to mitsume** asks which leaf, and adds it at the end of that.
 - **Offline**: a red strip across the top that says so, and how much waits to
   be uploaded. Nothing while all is well.
@@ -76,7 +76,6 @@ clipboard, which needs some native code.
 ## Open
 
 - Which apps take a moving GIF from the clipboard: to be tried with yours.
-- How long HEIC to JPEG takes on the phone.
 - Browsers can clear storage when a disk is very full; photos then download
   again.
 - An older mitsume knows nothing of the archive and would show what is in it:

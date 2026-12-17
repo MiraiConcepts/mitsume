@@ -3,6 +3,9 @@ import type { FileItem, IngestedImage } from './types';
 /** The largest file that can be attached; the server takes a little more. */
 export const MOST_BYTES = 50 * 1024 * 1024;
 
+/** Attached files up to this size are stored on every device (keep-blobs.ts). */
+export const KEPT_FILE_BYTES = 10 * 1024 * 1024;
+
 export class TooBigError extends Error {}
 
 /** A file's card is this shape, as a photo's is the photo's. */

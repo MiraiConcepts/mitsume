@@ -8,8 +8,10 @@ import {
   SLOT,
   enlargeCard,
   growCard,
+  overlaps,
   placeBlock,
 } from './canvas-math';
+import { KEPT_FILE_BYTES } from './files';
 import { soleLink } from './links';
 import {
   CARD_GAP,
@@ -22,9 +24,17 @@ import {
   placeBox,
 } from './section-boxes';
 import { diffEdit } from './text-edit';
+import { isTextItem } from './types';
 
 import type { Point, Rect, Size } from './canvas-math';
-import type { CanvasItem, ImageItem, IngestedImage, LeafMeta } from './types';
+import type {
+  ArchivedCards,
+  ArchivedLeaf,
+  CanvasItem,
+  ImageItem,
+  IngestedImage,
+  LeafMeta,
+} from './types';
 
 /**
  * Transaction origin for user-initiated item edits. UndoManagers track ONLY
@@ -59,6 +69,11 @@ export type NoteRow = {
 
 type YLeaf = Y.Map<unknown>;
 type YItem = Y.Map<unknown>;
+/** What a photo or file is made of. */
+type ImageBlobs = Pick<
+  ImageItem,
+  'displayHash' | 'originalHash' | 'originalSize' | 'name'
+>;
 
 /**
  * All access to the notes doc. A leaf's notes and canvas are two views of
@@ -75,6 +90,11 @@ type YItem = Y.Map<unknown>;
  */
 export function createNotesStore(doc: Y.Doc) {
   const leaves = doc.getMap<YLeaf>('canvases');
+  /**
+   * Cards out of their leaf, by the id they were put away under. Plain JSON,
+   * as nobody writes in them there.
+   */
+  const archive = doc.getMap<ArchivedCards>('archive');
 
   const transactUI = (fn: () => void) => doc.transact(fn, UI_ORIGIN);
 
@@ -103,14 +123,14 @@ export function createNotesStore(doc: Y.Doc) {
 
   /**
    * Seeds the first leaf, outside the undo origin, and only when there are no
-   * leaves at all — so deleting it can't bring it back. Returns its id, or
+   * leaves at all (but for archived ones) — so deleting it can't bring it back. Returns its id, or
    * null when there was no need. Every device's has its OWN id: under a shared
    * one, two devices that each wrote notes before their first sync would keep
    * only one of the two leaves, notes and all (same-key sets in a Y.Map
    * replace, they don't merge).
    */
   const ensureDefaultLeaf = (id: string = createNoteId()): string | null => {
-    if (leaves.size > 0) return null;
+    if (listLeaves().length > 0) return null;
     doc.transact(() => putLeaf(id, DEFAULT_LEAF_ICON, Date.now()));
     return id;
   };
@@ -127,10 +147,11 @@ export function createNotesStore(doc: Y.Doc) {
   /**
    * Leaves in rail order. `order` is a fractional position written by
    * moveLeaf; leaves never moved fall back to createdAt, so leaves from
-   * before reordering existed keep their creation order.
+   * before reordering existed keep their creation order. Not archived ones.
    */
   const listLeaves = (): LeafMeta[] =>
     Array.from(leaves.entries())
+      .filter(([, leaf]) => !leaf.get('archived'))
       .map(([id, leaf]) => {
         const createdAt = leaf.get('createdAt') as number;
         return {
@@ -722,8 +743,8 @@ export function createNotesStore(doc: Y.Doc) {
   };
 
   /**
-   * Deletes a leaf: its cards, its notes order and any old notepad. Refuses
-   * the last leaf. Returns the blob hashes its images referenced, for the
+   * Deletes a leaf for good: its cards, its notes order and any old notepad.
+   * Refuses the last leaf. Returns the blob hashes its images referenced, for the
    * caller to drop the ones nothing else uses (see delete-item). Not
    * undoable — the UI confirms.
    */
@@ -953,10 +974,6 @@ export function createNotesStore(doc: Y.Doc) {
       for (const [id, { x, y }] of places) putAt(leafId, id, x, y);
     });
 
-  /** Deletes a card, and so its chunk in the notes. */
-  const deleteItem = (canvasId: string, itemId: string) =>
-    transactUI(() => withRoom(canvasId, () => removeChunk(canvasId, itemId)));
-
   /**
    * The chunks the notes show in the section `id` is in, in order; the last
    * section's without one.
@@ -971,47 +988,180 @@ export function createNotesStore(doc: Y.Doc) {
     return rows.slice(Math.max(from, 0), to).flatMap(({ ids }) => ids);
   };
 
-  /** The blobs these items are made of. */
-  const hashesOf = (yItems: readonly YItem[]): string[] =>
-    yItems
-      .flatMap((yItem) => [yItem.get('displayHash'), yItem.get('originalHash')])
-      .filter((hash) => typeof hash === 'string');
-
   /**
-   * Deletes these chunks and their cards, and with all that the notes show of
-   * a section also the photos they don't (see `hidden`). One undo step.
-   * Returns the blob hashes the photos referenced (see delete-item).
+   * Puts these chunks and their cards in the archive as one thing, and with
+   * all that the notes show of a section also the photos they don't (see
+   * `hidden`). One undo step. Returns the id to find them by, or null when
+   * there was nothing in them to keep.
    */
-  const deleteNotes = (leafId: string, ids: readonly string[]): string[] => {
+  const archiveCards = (
+    leafId: string,
+    ids: readonly string[],
+    now: number = Date.now()
+  ): string | null => {
     const items = itemsMapFor(leafId);
-    const gone = sections(leafId).flatMap((section) => {
+    const starts = sectionStarts(leafId);
+    const order = chunkOrder(leafId);
+    const all = sections(leafId);
+    const gone = all.flatMap((section) => {
       const shown = section.filter((id) => !items.get(id)!.get('hidden'));
       return shown.length > 0 && shown.every((id) => ids.includes(id))
         ? section
         : section.filter((id) => ids.includes(id));
     });
-    const hashes = hashesOf(gone.map((id) => items.get(id)!));
-    transactUI(() =>
-      withRoom(leafId, () => {
-        for (const id of gone) removeChunk(leafId, id);
-      })
-    );
-    return hashes;
+    if (gone.length === 0) return null;
+    const kept = gone
+      .map((id) => ({ ...getItem(leafId, id)!, section: starts.has(id) }))
+      .filter((item) => !(isTextItem(item) && item.text.trim() === ''));
+    // What started it can be a blank note that isn't kept.
+    if (kept[0]) kept[0].section = starts.has(gone[0]);
+    const stays = (id: string) => !gone.includes(id);
+    const id = createNoteId(now);
+    transactUI(() => {
+      if (kept.length > 0)
+        archive.set(id, {
+          id,
+          at: now,
+          leafId,
+          icon: leafFor(leafId).get('icon') as string,
+          items: kept,
+          after:
+            order.slice(0, order.indexOf(gone[0])).filter(stays).at(-1) ?? null,
+          before: order.slice(order.indexOf(gone.at(-1)!)).find(stays) ?? null,
+          whole: all.every(
+            (section) => section.every(stays) || !section.some(stays)
+          ),
+        });
+      withRoom(leafId, () => gone.forEach((each) => removeChunk(leafId, each)));
+    });
+    return kept.length > 0 ? id : null;
+  };
+
+  const putItem = (leafId: string, item: CanvasItem) => {
+    const yItem = new Y.Map<unknown>();
+    for (const [key, value] of Object.entries(item))
+      yItem.set(key, key === 'text' ? new Y.Text(value as string) : value);
+    itemsMapFor(leafId).set(item.id, yItem);
   };
 
   /**
-   * Deletes every card. One undo step. Returns the blob hashes the photos
-   * referenced (see delete-item).
+   * Takes cards out of the archive, to where they were as far as that is still
+   * there; else to the end of their leaf, or of `fallbackId` when that leaf is
+   * gone or archived itself. Returns the leaf they are in, or null.
    */
-  const deleteCards = (leafId: string): string[] => {
+  const restoreCards = (id: string, fallbackId: string): string | null => {
+    const entry = archive.get(id);
+    if (!entry) return null;
+    const home = leaves.get(entry.leafId);
+    const own = home !== undefined && !home.get('archived');
+    const leafId = own ? entry.leafId : fallbackId;
+    if (!leaves.has(leafId)) return null;
     const items = itemsMapFor(leafId);
-    const hashes = hashesOf([...items.values()]);
-    transactUI(() => {
-      items.clear();
-      const list = chunkListFor(leafId);
-      list.delete(0, list.length);
+    const order = chunkOrder(leafId);
+    const { whole, after, before } = entry;
+    // Also here if another device took it out at the same moment.
+    const back = entry.items
+      .filter((item) => !items.has(item.id))
+      .map((item) => ({ ...item }));
+    const at = (chunk: string | null) =>
+      own && chunk !== null ? order.indexOf(chunk) : -1;
+    // It began a section that went on without it, and begins it again.
+    const leads =
+      !whole && back[0]?.section === true && before !== null && at(before) >= 0;
+    let index = order.length;
+    if (leads) index = at(before);
+    else if (at(after) >= 0) index = at(after) + 1;
+    else if (own && after === null) index = 0;
+    else if (at(before) >= 0) index = at(before);
+    doc.transact(() => {
+      withRoom(leafId, (tidy) => {
+        back.forEach((item, i) => {
+          if (i === 0) item.section = index > 0 && (whole || leads);
+          putItem(leafId, item);
+          listAfter(
+            leafId,
+            i > 0 ? back[i - 1].id : (order[index - 1] ?? null),
+            item.id
+          );
+        });
+        const next = order[index];
+        if (next && back.length > 0) {
+          if (leads) items.get(next)!.set('section', false);
+          if (whole) items.get(next)!.set('section', true);
+        }
+        const ids = back.map((item) => item.id);
+        if (whole && tidy) settleSections(leafId, ids);
+        else
+          for (const each of ids) {
+            const [rect] = rectsOf(leafId, [each]);
+            const others = rectsOf(leafId, besides(leafId, each, tidy));
+            if (others.some((other) => overlaps(rect, other)))
+              placeCard(leafId, each, tidy);
+          }
+      });
+      archive.delete(id);
     });
-    return hashes;
+    return leafId;
+  };
+
+  /** Moves the sections of these chunks, each as it is, clear of the rest. */
+  const settleSections = (leafId: string, ids: readonly string[]) => {
+    for (const section of sections(leafId)) {
+      if (!section.some((id) => ids.includes(id))) continue;
+      const boxes = boxesOf(leafId);
+      const own = boxes.find((box) => section.includes(box.ids[0]));
+      if (!own) continue;
+      const others = boxes.filter((box) => box !== own).map(({ rect }) => rect);
+      if (!others.some((rect) => overlaps(own.rect, rect))) continue;
+      const to = placeBox(own.rect, others);
+      shift(leafId, own.ids, to.x - own.rect.x, to.y - own.rect.y);
+    }
+  };
+
+  /** Takes a leaf out of the rail, as it is. Refuses the last one there. */
+  const archiveLeaf = (leafId: string, now: number = Date.now()): boolean => {
+    if (listLeaves().length <= 1 || !leaves.has(leafId)) return false;
+    doc.transact(() => leafFor(leafId).set('archived', now));
+    return true;
+  };
+
+  /** Puts a leaf back where it was in the rail. */
+  const restoreLeaf = (leafId: string) =>
+    doc.transact(() => leaves.get(leafId)?.delete('archived'));
+
+  /** All that is in the archive, the latest first. */
+  const listArchive = (): (
+    | { kind: 'leaf'; leaf: ArchivedLeaf }
+    | { kind: 'cards'; cards: ArchivedCards }
+  )[] => {
+    const all = [
+      ...Array.from(archive.values(), (cards) => ({
+        kind: 'cards' as const,
+        cards,
+        at: cards.at,
+      })),
+      ...[...leaves.entries()].flatMap(([id, leaf]) => {
+        const at = leaf.get('archived') as number | undefined;
+        if (!at) return [];
+        const items = chunkOrder(id).map((each) => getItem(id, each)!);
+        const icon = leaf.get('icon') as string;
+        return [{ kind: 'leaf' as const, leaf: { id, at, icon, items }, at }];
+      }),
+    ];
+    return all.sort((a, b) => b.at - a.at);
+  };
+
+  /**
+   * Deletes something in the archive for good, cards or a leaf. Returns the
+   * blob hashes it referenced (see delete-item).
+   */
+  const deleteArchived = (id: string): string[] => {
+    const cards = archive.get(id);
+    if (!cards) return leaves.get(id)?.get('archived') ? deleteLeaf(id) : [];
+    doc.transact(() => archive.delete(id));
+    return cards.items.flatMap((item) =>
+      isTextItem(item) ? [] : [item.displayHash, item.originalHash]
+    );
   };
 
   /**
@@ -1051,38 +1201,72 @@ export function createNotesStore(doc: Y.Doc) {
     return max + 1;
   };
 
-  /**
-   * How many items (across ALL leaves) reference a blob hash. Blob bytes
-   * may only be deleted when this drops to zero.
-   */
-  const referencesToHash = (hash: string): number => {
-    let count = 0;
-    for (const leaf of leaves.values()) {
-      const items = leaf.get('items') as Y.Map<YItem>;
-      for (const yItem of items.values())
-        if (
-          yItem.get('displayHash') === hash ||
-          yItem.get('originalHash') === hash
-        )
-          count += 1;
-    }
-    return count;
+  /** The photos and files of every leaf and of the archive. */
+  const allImages = (): ImageBlobs[] => {
+    const all: ImageBlobs[] = [];
+    for (const leaf of leaves.values())
+      for (const yItem of (leaf.get('items') as Y.Map<YItem>).values())
+        if (typeof yItem.get('displayHash') === 'string')
+          all.push({
+            displayHash: yItem.get('displayHash') as string,
+            originalHash: yItem.get('originalHash') as string,
+            originalSize: yItem.get('originalSize') as number,
+            name: yItem.get('name') as string | undefined,
+          });
+    for (const { items } of archive.values())
+      for (const item of items) if (!isTextItem(item)) all.push(item);
+    return all;
   };
 
   /**
-   * Undo/redo scoped to one leaf's cards and their notes order (so undoing a
-   * delete puts the chunk back where it was); recreate on leaf switch. Call
+   * How many of them reference a blob hash. Blob bytes may only be deleted
+   * when this drops to zero.
+   */
+  const referencesToHash = (hash: string): number =>
+    allImages().filter(
+      (item) => item.displayHash === hash || item.originalHash === hash
+    ).length;
+
+  /**
+   * Their blobs: the ones `shown` (display copies of photos), those `behind`
+   * them (the originals, and attached files that aren't too large for every
+   * device), and the `rest`.
+   */
+  const blobsInUse = () => {
+    const shown = new Set<string>();
+    const behind = new Set<string>();
+    const rest = new Set<string>();
+    for (const item of allImages()) {
+      const file = item.name !== undefined;
+      if (!file) shown.add(item.displayHash);
+      const large = file && item.originalSize > KEPT_FILE_BYTES;
+      (large ? rest : behind).add(item.originalHash);
+    }
+    return { shown: [...shown], behind: [...behind], rest: [...rest] };
+  };
+
+  /** How many of them have one of these blobs. */
+  const countUsing = (hashes: ReadonlySet<string>): number =>
+    allImages().filter(
+      (item) => hashes.has(item.displayHash) || hashes.has(item.originalHash)
+    ).length;
+
+  /**
+   * Undo/redo scoped to one leaf's cards, their notes order and the archive
+   * (so undoing that puts a chunk back where it was); recreate on leaf switch. Call
    * stopCapturing() at each gesture start so quick successive ops stay
    * separate undo steps (default captureTimeout merges within 500ms).
    */
   const createUndoManager = (canvasId: string): Y.UndoManager =>
-    new Y.UndoManager([itemsMapFor(canvasId), chunkListFor(canvasId)], {
-      trackedOrigins: new Set([UI_ORIGIN]),
-    });
+    new Y.UndoManager(
+      [itemsMapFor(canvasId), chunkListFor(canvasId), archive],
+      { trackedOrigins: new Set([UI_ORIGIN]) }
+    );
 
   return {
     doc,
     leaves,
+    archive,
     transactUI,
     ensureDefaultLeaf,
     dropBlankSeed,
@@ -1117,15 +1301,20 @@ export function createNotesStore(doc: Y.Doc) {
     moveCard,
     moveSection,
     tidy,
-    deleteItem,
     sections,
     sectionOf,
-    deleteNotes,
-    deleteCards,
+    archiveCards,
+    restoreCards,
+    archiveLeaf,
+    restoreLeaf,
+    listArchive,
+    deleteArchived,
     notesText,
     exportMarkdown,
     nextZ,
     referencesToHash,
+    blobsInUse,
+    countUsing,
     createUndoManager,
   };
 }

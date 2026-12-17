@@ -1,27 +1,17 @@
-import { setImageAsync } from 'expo-clipboard';
-import { File, Paths } from 'expo-file-system';
+import Files from '../../modules/mitsume-files';
 
-import { blobsBaseUrl } from '@/config';
-
-import { getBlob } from './blob-cache';
+import { outgoing } from './outgoing';
 
 import type { ImageItem } from './types';
 
 /**
- * Native twin of copy-image.web.ts. It takes the display copy: the clipboard
- * gets it through memory, where a phone's original is too much.
+ * Native twin of copy-image.web.ts. The clipboard gets the file itself, so at
+ * full quality and, for a GIF, moving; without where it was taken, as it is
+ * most likely for someone else.
  */
-export async function copyImage(item: ImageItem): Promise<void> {
-  const hash = item.displayHash;
-  const kept = await getBlob(hash);
-  if (kept) return setImageAsync(await kept.base64());
-  const base = blobsBaseUrl();
-  if (!base) throw new Error('image unavailable');
-  const fetched = new File(Paths.cache, `copy-${hash}`);
-  await File.downloadFileAsync(`${base}${hash}`, fetched, { idempotent: true });
-  try {
-    await setImageAsync(await fetched.base64());
-  } finally {
-    fetched.delete();
-  }
+export async function copyImage(item: ImageItem): Promise<{ still: boolean }> {
+  if (!Files) throw new Error('needs a newer build of the app');
+  const { file, mimeType, name } = await outgoing(item);
+  await Files.copyFile(file.contentUri, mimeType, name);
+  return { still: false };
 }

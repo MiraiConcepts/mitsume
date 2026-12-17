@@ -50,8 +50,8 @@ export async function ingestPicked({
   const originalHash = await sha256Hex(original);
   const display = copy && new File(copy.uri);
   const displayHash = display ? await sha256Hex(display) : originalHash;
-  await putPending(originalHash, original, display !== null);
-  if (display) await putPending(displayHash, display, false);
+  await putPending(originalHash, original);
+  if (display) await putPending(displayHash, display);
   void drainUploads();
 
   return {
@@ -93,7 +93,7 @@ export async function ingestDocument({
     throw new TooBigError();
   }
   const hash = await sha256Hex(file);
-  await putPending(hash, file, false);
+  await putPending(hash, file);
   void drainUploads();
   return fileFields(hash, name, mimeType, size);
 }

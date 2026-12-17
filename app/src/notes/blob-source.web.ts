@@ -19,8 +19,19 @@ const urls = new Map<string, { url: string; refs: number }>();
 export const readyBlobUrl = (hash: string): string | null =>
   urls.get(hash)?.url ?? null;
 
+/** Being read: the notes, the canvas and keep-blobs can ask at once. */
+const reading = new Map<string, Promise<Blob | null>>();
+
 /** A blob's bytes, cached or from the server; null when neither has it. */
-export async function readBlob(hash: string): Promise<Blob | null> {
+export function readBlob(hash: string): Promise<Blob | null> {
+  const asked = reading.get(hash);
+  if (asked) return asked;
+  const read = load(hash).finally(() => reading.delete(hash));
+  reading.set(hash, read);
+  return read;
+}
+
+async function load(hash: string): Promise<Blob | null> {
   const record = await getBlob(hash);
   if (record) return record.blob;
   const base = blobsBaseUrl();
@@ -31,6 +42,24 @@ export async function readBlob(hash: string): Promise<Blob | null> {
   await putBlob(hash, blob, true); // came FROM the server — not pending
   return blob;
 }
+
+/**
+ * Has the blobs already on this device ready to show, so that they are there
+ * from the first frame. Asks the server for nothing.
+ */
+export async function primeBlobs(hashes: readonly string[]): Promise<void> {
+  await Promise.all(
+    hashes.slice(0, MOST_UNUSED).map(async (hash) => {
+      const record = await getBlob(hash);
+      if (record && !urls.has(hash))
+        urls.set(hash, { url: URL.createObjectURL(record.blob), refs: 0 });
+    })
+  );
+}
+
+/** Stores a blob on this device; false if the server doesn't have it. */
+export const keepBlob = async (hash: string): Promise<boolean> =>
+  (await readBlob(hash)) !== null;
 
 export async function acquireBlobUrl(hash: string): Promise<string | null> {
   const cached = urls.get(hash);

@@ -1,6 +1,7 @@
 // Silent version swap for the web app: compare this bundle's baked version
 // against the deployed /version.json (stamped by the Dockerfile) and reload —
-// but ONLY while the tab is hidden, so the swap can never interrupt input.
+// but ONLY while the tab is hidden or another window is in use, so the swap can
+// never interrupt input.
 // User-accepted UX (2026-07-07): leave the tab on v0.2.5, come back to v0.2.6.
 import Constants from 'expo-constants';
 import { useEffect } from 'react';
@@ -25,7 +26,9 @@ export function useSilentReload(): void {
         const res = await fetch('/version.json', { cache: 'no-store' });
         const { version } = (await res.json()) as { version?: string };
         stale = Boolean(version) && version !== current;
-        if (stale && document.hidden) window.location.reload();
+        // A window left open behind others is never hidden, nor focused: an old
+        // one would go on sizing cards its own way against a new one.
+        if (stale && !document.hasFocus()) window.location.reload();
       } catch {
         // Dev server / offline: no version.json — nothing to do.
       }

@@ -64,6 +64,34 @@ export type TextItem = Placed & {
   text: string;
 };
 
+/**
+ * Cards put away together: a photo, a section or all of a canvas. They are
+ * out of their leaf, kept here as they were, with where they go back to.
+ */
+export type ArchivedCards = {
+  id: string;
+  /** When. */
+  at: number;
+  leafId: string;
+  /** That leaf's icon then, as it can be gone by now. */
+  icon: string;
+  /** In the order of the notes; `section` says which start one. */
+  items: CanvasItem[];
+  /** What was above and below them in the notes. */
+  after: string | null;
+  before: string | null;
+  /** They were all there was of their sections. */
+  whole: boolean;
+};
+
+/** A leaf in the archive: it stays a leaf, only not in the rail. */
+export type ArchivedLeaf = {
+  id: string;
+  at: number;
+  icon: string;
+  items: CanvasItem[];
+};
+
 /** A card on a leaf's canvas, which is also one chunk of its notes. */
 export type CanvasItem = ImageItem | TextItem;
 

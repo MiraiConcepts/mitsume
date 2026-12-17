@@ -26,7 +26,7 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { TrashIcon } from '@/components/icons';
+import { ArchiveIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
@@ -288,7 +288,7 @@ function Canvas({
   selectedId,
   allSelected,
   onSelect,
-  onDelete,
+  onArchive,
   photosAfter,
   reveal,
   onRevealed,
@@ -312,7 +312,7 @@ function Canvas({
   allSelected: boolean;
   /** Must be referentially stable (the gesture handlers hold on to it). */
   onSelect: (id: string | null) => void;
-  onDelete: (id: string) => void;
+  onArchive: (id: string) => void;
   /** Places photos pasted while a card is being edited. */
   photosAfter: (id: string) => PlacePhotos;
   /** Photos to point out; `onRevealed` once that's done. */
@@ -704,7 +704,7 @@ function Canvas({
 
   useCanvasHotkeys({
     onDelete: () => {
-      if (selectedId) onDelete(selectedId);
+      if (selectedId) onArchive(selectedId);
     },
     onUndo: () => undoManager.undo(),
     onRedo: () => undoManager.redo(),
@@ -907,6 +907,11 @@ function Canvas({
     ...section,
     rect: boxAround(section.ids.map((id) => placeOf(items[id])))!,
   }));
+  const noteSelected =
+    Platform.OS !== 'web' &&
+    !editingId &&
+    selectedItem &&
+    isTextItem(selectedItem);
   const chromeRect = selectedItem ? freeRect(selectedItem, interaction) : null;
   const ghost =
     selectedItem && interaction ? commitRect(selectedItem, interaction) : null;
@@ -1030,20 +1035,20 @@ function Canvas({
             }
           />
         )}
-        {/* No key for it there. Not on the card, as a file's is too small. */}
-        {Platform.OS !== 'web' && selectedItem && !editingId && (
+        {/* No key for it there. For a photo or file it is in the bar. */}
+        {noteSelected && (
           <Tap
-            accessibilityLabel="Delete card"
-            onPress={() => onDelete(selectedItem.id)}
+            accessibilityLabel="Archive card"
+            onPress={() => onArchive(selectedItem.id)}
             style={[
-              styles.delete,
+              styles.archive,
               {
                 backgroundColor: theme.backgroundElement,
                 borderColor: theme.border,
               },
             ]}
           >
-            <TrashIcon size={20} color={theme.textSecondary} />
+            <ArchiveIcon size={20} color={theme.textSecondary} />
           </Tap>
         )}
         <ZoomControl
@@ -1058,7 +1063,7 @@ function Canvas({
 }
 
 const styles = StyleSheet.create({
-  delete: {
+  archive: {
     position: 'absolute',
     left: Spacing.three,
     bottom: Spacing.three,

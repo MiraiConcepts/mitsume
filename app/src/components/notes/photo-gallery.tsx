@@ -9,6 +9,7 @@ import { useBlobUrl } from '@/notes/use-blob-url';
 
 import { FileRow } from './file-card';
 import { SelectedEdge } from './selected-edge';
+import { cardMark } from './use-photo-menu';
 
 import type { ImageItem } from '@/notes/types';
 
@@ -98,6 +99,7 @@ function Photo({
   return (
     <Pressable
       ref={register}
+      {...cardMark(photo.id)}
       accessibilityRole="imagebutton"
       accessibilityLabel={label}
       onPress={onPress}

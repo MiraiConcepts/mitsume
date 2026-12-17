@@ -1,58 +1,25 @@
 import { blobsBaseUrl } from '@/config';
 
 import { getBlob, removeBlob, trashedHashes } from './blob-cache';
-import { isTextItem } from './types';
 import { drainUploads } from './uploader';
 
 import type { NotesStore } from './store';
 
 /**
- * Delete a card — and so its chunk in the notes — AND, for an image, its
- * bytes (user decision: deletion removes the image from browser cache and
- * server). Bytes only go when no other item
- * references the hash. Locally the blob moves to the session trash so ctrl+Z
- * can restore and re-upload it; the server DELETE is best-effort (offline
- * deletes may orphan server bytes — accepted for V1).
+ * Deletes something in the archive for good, and the bytes of its photos here
+ * and on the server, those that nothing else uses. The server DELETE is
+ * best-effort (offline deletes may orphan server bytes — accepted for V1).
  */
-export async function deleteItemWithBlobs(
+export const deleteArchivedWithBlobs = (
   store: NotesStore,
-  canvasId: string,
-  itemId: string
-): Promise<void> {
-  const item = store.getItem(canvasId, itemId);
-  if (!item) return;
-  store.deleteItem(canvasId, itemId);
-  if (!isTextItem(item))
-    await dropUnreferencedBlobs(store, [item.displayHash, item.originalHash]);
-}
+  id: string
+): Promise<void> => dropUnreferencedBlobs(store, store.deleteArchived(id));
 
-/** Delete these notes, with their cards and the bytes of their images. */
-export async function deleteNotesWithBlobs(
-  store: NotesStore,
-  leafId: string,
-  ids: readonly string[]
-): Promise<void> {
-  await dropUnreferencedBlobs(store, store.deleteNotes(leafId, ids));
-}
-
-/** Delete every card of a leaf, and the bytes of its images. */
-export async function deleteCardsWithBlobs(
+/** Deletes a leaf with nothing in it: the archive is for what has. */
+export const deleteLeafWithBlobs = (
   store: NotesStore,
   leafId: string
-): Promise<void> {
-  await dropUnreferencedBlobs(store, store.deleteCards(leafId));
-}
-
-/**
- * Delete a whole leaf — notepad, canvas items and the bytes of every image
- * no other leaf still uses. Same blob rules as a single item.
- */
-export async function deleteLeafWithBlobs(
-  store: NotesStore,
-  leafId: string
-): Promise<void> {
-  await dropUnreferencedBlobs(store, store.deleteLeaf(leafId));
-}
+): Promise<void> => dropUnreferencedBlobs(store, store.deleteLeaf(leafId));
 
 async function dropUnreferencedBlobs(
   store: NotesStore,

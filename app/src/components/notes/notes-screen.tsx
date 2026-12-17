@@ -18,29 +18,41 @@ import { ToastHost } from '@/components/toast-host';
 import { Spacing } from '@/constants/theme';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { requestDurableStorage } from '@/notes/blob-cache';
+import { primeBlobs } from '@/notes/blob-source';
 import { deleteLeafWithBlobs } from '@/notes/delete-item';
 import { openNotes } from '@/notes/doc';
+import { ingestDocument } from '@/notes/ingest';
+import { keepBlobs } from '@/notes/keep-blobs';
 import { startUploader } from '@/notes/uploader';
+import { useOffline } from '@/notes/use-offline';
+import { useSharedIn } from '@/notes/use-shared-in';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import {
   forgetCamera,
   loadActiveLeaf,
   saveActiveLeaf,
 } from '@/notes/viewport-memory';
+import { showToast } from '@/utils/toast';
 
 import { attachPending } from './attach';
+import { ArchiveScreen } from './archive-screen';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
 import { LeafBar, RAIL, STEP } from './leaf-bar';
 import { LeafMenu } from './leaf-menu';
-import { OpenLeaf } from './open-leaf';
+import { OfflineStrip, STRIP } from './offline-strip';
+import { OpenLeaf, added } from './open-leaf';
+import { placeReady } from './place-ready';
 import { RailPopover } from './rail-popover';
 import { SettingsScreen } from './settings-screen';
+import { SharedScreen } from './shared-screen';
 import { ShortcutBar } from './shortcut-bar';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
 import type { Tidying } from './canvas-view';
+import type { Page } from './leaf-bar';
+import type { PhotoAction } from './photo-actions';
 import type { LeafView } from './view-switch';
 
 /**
@@ -68,15 +80,26 @@ export function NotesScreen() {
       // server — after the grace period, seed locally and merge later.
       new Promise((resolve) => setTimeout(resolve, 4000)),
     ]);
-    void Promise.all([h.ready, syncedOrTimeout]).then(() => {
+    // Photos stored here show from the first frame. If they can't be read, the
+    // notes open all the same.
+    const primed = h.ready
+      .then(() => primeBlobs(h.store.blobsInUse().shown))
+      .catch(() => {});
+    // With leaves on this device there is nothing to wait for: what the server
+    // has comes in as they are shown.
+    const known = primed.then(() =>
+      h.store.listLeaves().length > 0 ? undefined : syncedOrTimeout
+    );
+    void known.then(() => {
       if (!live) return;
-      // Only AFTER the server had its chance to deliver existing leaves. If
-      // it delivers them later after all, the spare blank one goes again.
+      // With none here, only AFTER the server had its chance to deliver them.
+      // If it does so later after all, the spare blank one goes again.
       const seeded = h.store.ensureDefaultLeaf();
       if (seeded) void h.synced.then(() => h.store.dropBlankSeed(seeded));
-      h.store.migrateNotepads();
+      void syncedOrTimeout.then(() => h.store.migrateNotepads());
       requestDurableStorage();
       startUploader();
+      keepBlobs(h);
       setHandle(h);
     });
     return () => {
@@ -98,7 +121,14 @@ export function NotesScreen() {
 
 function NotesReady({ handle }: { handle: NotesHandle }) {
   const { store } = handle;
-  const insets = useSafeAreaInsets();
+  const edges = useSafeAreaInsets();
+  const offline = useOffline(handle);
+  // The strip is clear of the top edge for all that is under it.
+  const strip = offline === null ? 0 : STRIP + edges.top;
+  const insets = useMemo(
+    () => (strip > 0 ? { ...edges, top: 0 } : edges),
+    [edges, strip]
+  );
   // Everything above the shortcut bar is clear of the bottom edge already.
   const aboveBar = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
   const [hub] = useState(createEditorHub);
@@ -149,15 +179,32 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const view: LeafView = activeId && flipped === activeId ? 'canvas' : 'notes';
 
   // In place of the open leaf, and of the bar for writing in it.
-  const [settings, setSettings] = useState(false);
-  const closeSettings = useCallback(() => setSettings(false), []);
+  const [page, setPage] = useState<Page | null>(null);
+  const closePage = useCallback(() => setPage(null), []);
 
   const selectLeaf = useCallback((id: string) => {
-    setSettings(false);
+    setPage(null);
     setChosenId(id);
     setFlipped(null);
     saveActiveLeaf(id);
   }, []);
+  // Shared to mitsume from another app, and waiting for a leaf to go to.
+  const { files: sharedIn, done: sharedDone } = useSharedIn();
+  const receiving = sharedIn.length > 0;
+  const receive = (id: string) => {
+    sharedDone();
+    selectLeaf(id);
+    const files = sharedIn.map((file) => ({ ...file, lastModified: 0 }));
+    void placeReady(
+      (images) => {
+        if (!store.leaves.has(id)) return;
+        store.addPhotos(id, undefined, images);
+        showToast({ icon: 'check', message: added(images) });
+      },
+      files,
+      ingestDocument
+    );
+  };
   const showView = useCallback(
     (view: LeafView) => {
       setFlipped(view === 'canvas' ? (activeId ?? null) : null);
@@ -170,7 +217,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     closePicker();
     selectLeaf(store.createLeaf(icon));
   };
-  const deleteLeaf = (id: string) => {
+  const archiveLeaf = (id: string) => {
     closeMenu();
     if (leaves.length === 1) return;
     // Open a neighbour first, so the leaf's views unmount before it goes.
@@ -178,15 +225,27 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
       const index = leaves.findIndex((leaf) => leaf.id === id);
       selectLeaf((leaves[index + 1] ?? leaves[index - 1]).id);
     }
-    forgetCamera(id);
-    void deleteLeafWithBlobs(store, id);
+    const { notes, photos, files } = store.countCards(id);
+    if (notes + photos + files === 0) {
+      forgetCamera(id);
+      void deleteLeafWithBlobs(store, id);
+      return;
+    }
+    store.archiveLeaf(id);
+    showToast({
+      icon: 'archive',
+      message: 'Leaf archived',
+      action: { label: 'Undo', onPress: () => store.restoreLeaf(id) },
+    });
   };
+  // For the photo or file selected in the open leaf.
+  const [actions, setActions] = useState<PhotoAction[] | null>(null);
   // Asked for in a leaf's menu, for its canvas to do where you see it.
   const [tidying, setTidying] = useState<Tidying | null>(null);
   const tidied = useCallback(() => setTidying(null), []);
   const tidyLeaf = (id: string, everything: boolean) => {
     closeMenu();
-    if (id !== activeId || settings) selectLeaf(id);
+    if (id !== activeId || page) selectLeaf(id);
     if (narrow) {
       setFlipped(id);
       setLeaving(keyboardNow > 0);
@@ -214,23 +273,37 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
           Platform.OS === 'android' && { paddingBottom: keyboard },
         ]}
       >
+        {offline !== null && <OfflineStrip waiting={offline} />}
         <EditorHubContext value={hub}>
-          <SafeAreaInsetsContext value={settings ? insets : aboveBar}>
+          <SafeAreaInsetsContext value={page || receiving ? insets : aboveBar}>
             <View style={styles.leaf}>
               <LeafBar
                 leaves={leaves}
-                activeId={settings ? null : activeId}
+                activeId={page || receiving ? null : activeId}
                 adding={pickerAt !== null}
-                onSelect={selectLeaf}
+                onSelect={receiving ? receive : selectLeaf}
                 onAdd={setPickerAt}
                 menuId={menu?.id ?? null}
                 onMenu={openMenu}
                 onMove={moveLeaf}
-                settings={settings}
-                onSettings={() => setSettings(!settings)}
+                page={page}
+                onPage={(next) => setPage(next === page ? null : next)}
               />
-              {settings ? (
-                <SettingsScreen handle={handle} onClose={closeSettings} />
+              {receiving ? (
+                <SharedScreen
+                  count={sharedIn.length}
+                  leaves={leaves}
+                  onPick={receive}
+                  onClose={sharedDone}
+                />
+              ) : page === 'settings' ? (
+                <SettingsScreen handle={handle} onClose={closePage} />
+              ) : page === 'archive' ? (
+                <ArchiveScreen
+                  store={store}
+                  fallbackId={activeId}
+                  onClose={closePage}
+                />
               ) : (
                 <OpenLeaf
                   key={activeId}
@@ -242,12 +315,13 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                   onView={showView}
                   tidying={tidying?.leafId === activeId ? tidying : null}
                   onTidied={tidied}
+                  onActions={setActions}
                 />
               )}
               <ToastHost
                 // Over the notes alone it would cover the latest ones, which
                 // are at the bottom; the top is the free end.
-                {...(showCanvas && !settings
+                {...(showCanvas && !page && !receiving
                   ? { bottom: TOAST_BOTTOM }
                   : {
                       top: Spacing.three + insets.top,
@@ -256,12 +330,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                 right={Spacing.three + insets.right}
               />
               {pickerAt !== null && (
-                <RailPopover at={pickerAt} onClose={closePicker}>
+                <RailPopover at={pickerAt - strip} onClose={closePicker}>
                   {(room) => <IconPicker room={room} onPick={addLeaf} />}
                 </RailPopover>
               )}
               {menu && menuIndex >= 0 && (
-                <RailPopover at={menu.at} onClose={closeMenu}>
+                <RailPopover at={menu.at - strip} onClose={closeMenu}>
                   {(room) => (
                     <LeafMenu
                       leaf={leaves[menuIndex]}
@@ -279,8 +353,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                         openMenu(menu.id, menu.at + (to - menuIndex) * STEP);
                       }}
                       onTidy={(everything) => tidyLeaf(menu.id, everything)}
-                      onDelete={() => deleteLeaf(menu.id)}
-                      onClose={closeMenu}
+                      onArchive={() => archiveLeaf(menu.id)}
                     />
                   )}
                 </RailPopover>
@@ -288,10 +361,11 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
-        {!settings && (
+        {!page && !receiving && (
           <ShortcutBar
             hub={hub}
             keyboard={keyboard > 0}
+            actions={actions}
             switcher={narrow ? { view, onView: showView } : undefined}
           />
         )}

@@ -14,16 +14,17 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 
 import { attach } from './attach';
-import { SHORTCUT_LABELS, useShortcuts } from './use-shortcuts';
+import { ACTION_KEYS, SHORTCUT_LABELS, useShortcuts } from './use-shortcuts';
 import { ViewSwitch } from './view-switch';
 
 import type { EditorHub } from './editor-hub';
+import type { PhotoAction } from './photo-actions';
 import type { LeafView } from './view-switch';
 import type { ReactNode } from 'react';
 
 /**
  * The bar across the foot of the window: what you can do to the note you're
- * typing in. On a wide screen it is a legend, each with the keys for it. On a
+ * typing in, or to the photo you selected. On a wide screen it is a legend, each with the keys for it. On a
  * narrow one (`switcher` given) they are buttons, as a phone has no such
  * keys (nor a way to paste photos, so it has buttons for those too), beside
  * the switch between the leaf's notes and its canvas.
@@ -32,18 +33,32 @@ export function ShortcutBar({
   hub,
   keyboard,
   switcher,
+  actions,
 }: {
   hub: EditorHub;
   /** The on-screen keyboard is up: it covers the navigation bar, so there is
    * nothing below the bar to clear. */
   keyboard: boolean;
   switcher?: { view: LeafView; onView: (view: LeafView) => void };
+  /** For the photo or file that is selected, in place of the rest. */
+  actions: PhotoAction[] | null;
 }) {
   const insets = useSafeAreaInsets();
   useShortcuts(hub);
   const compact = switcher !== undefined;
 
-  const entries = (
+  const entries = actions ? (
+    actions.map(({ label, keys, Icon, onPress }) => (
+      <Entry
+        key={label}
+        label={label}
+        keys={compact ? undefined : ACTION_KEYS[keys]}
+        onPress={onPress}
+      >
+        <Icon size={compact ? 24 : 20} color={theme.textSecondary} />
+      </Entry>
+    ))
+  ) : (
     <>
       <Entry
         label="Checkbox"
@@ -78,18 +93,28 @@ export function ShortcutBar({
         <>
           <ViewSwitch {...switcher} />
           <View style={styles.space} />
-          <Entry
-            label="Take a photo"
-            onPress={() => void attach('camera', hub)}
-          >
-            <CameraIcon color={theme.textSecondary} />
-          </Entry>
-          <Entry label="Add photos" onPress={() => void attach('photos', hub)}>
-            <PhotoIcon color={theme.textSecondary} />
-          </Entry>
-          <Entry label="Attach files" onPress={() => void attach('files', hub)}>
-            <AttachIcon color={theme.textSecondary} />
-          </Entry>
+          {!actions && (
+            <>
+              <Entry
+                label="Take a photo"
+                onPress={() => void attach('camera', hub)}
+              >
+                <CameraIcon color={theme.textSecondary} />
+              </Entry>
+              <Entry
+                label="Add photos"
+                onPress={() => void attach('photos', hub)}
+              >
+                <PhotoIcon color={theme.textSecondary} />
+              </Entry>
+              <Entry
+                label="Attach files"
+                onPress={() => void attach('files', hub)}
+              >
+                <AttachIcon color={theme.textSecondary} />
+              </Entry>
+            </>
+          )}
           {entries}
         </>
       ) : (

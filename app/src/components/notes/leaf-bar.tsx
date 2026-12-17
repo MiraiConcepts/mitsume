@@ -7,7 +7,12 @@ import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LeafIcon, PlusIcon, SettingsIcon } from '@/components/icons';
+import {
+  ArchiveIcon,
+  LeafIcon,
+  PlusIcon,
+  SettingsIcon,
+} from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
 import { AccentColor, Spacing, theme } from '@/constants/theme';
@@ -29,6 +34,13 @@ export const RAIL = 56;
 const clamp = (n: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, n));
 
+export type Page = 'archive' | 'settings';
+
+const PAGES = [
+  { name: 'archive', label: 'Archive', Icon: ArchiveIcon },
+  { name: 'settings', label: 'Settings', Icon: SettingsIcon },
+] as const;
+
 /**
  * The rail on the far left: an icon per leaf (the open one in the accent
  * color, with a bar at the rail's edge), and + at the end to add a leaf via
@@ -45,8 +57,8 @@ export function LeafBar({
   menuId,
   onMenu,
   onMove,
-  settings,
-  onSettings,
+  page,
+  onPage,
 }: {
   leaves: LeafMeta[];
   /** Null while the settings are open instead. */
@@ -61,9 +73,9 @@ export function LeafBar({
   /** Hears how far down the window the leaf is, for its menu to go beside. */
   onMenu: (id: string, at: number) => void;
   onMove: (id: string, toIndex: number) => void;
-  /** The settings are open. */
-  settings: boolean;
-  onSettings: () => void;
+  /** What is open in place of a leaf. */
+  page: Page | null;
+  onPage: (page: Page) => void;
 }) {
   const insets = useSafeAreaInsets();
   const plus = useRef<View>(null);
@@ -158,18 +170,21 @@ export function LeafBar({
           },
         ]}
       >
-        <Tap
-          accessibilityLabel="Settings"
-          aria-selected={settings}
-          onPress={onSettings}
-          style={styles.button}
-        >
-          {settings && <View style={styles.open} />}
-          <SettingsIcon
-            size={ICON}
-            color={settings ? AccentColor : theme.textSecondary}
-          />
-        </Tap>
+        {PAGES.map(({ name, label, Icon }) => (
+          <Tap
+            key={name}
+            accessibilityLabel={label}
+            aria-selected={page === name}
+            onPress={() => onPage(name)}
+            style={styles.button}
+          >
+            {page === name && <View style={styles.open} />}
+            <Icon
+              size={ICON}
+              color={page === name ? AccentColor : theme.textSecondary}
+            />
+          </Tap>
+        ))}
       </View>
     </ThemedView>
   );

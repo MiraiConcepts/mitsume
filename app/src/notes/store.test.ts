@@ -271,7 +271,7 @@ describe('createNotesStore', () => {
           store.moveSection(L, id, GRID * (pick(60) - 30), GRID * pick(30));
         if (what === 7 && text) store.mergeChunkUp(L, id);
         if (what === 8 && text) store.addLink(L, id, pick(4), 'https://a.com');
-        if (what === 6 && order.length > 40) store.deleteItem(L, id);
+        if (what === 6 && order.length > 40) store.archiveCards(L, [id]);
         if (what === 9) {
           // Dropped on another card, half over it.
           const { x, y } = store.getItem(L, order[pick(order.length)])!;
@@ -305,7 +305,7 @@ describe('createNotesStore', () => {
       store.setCardHeight(L, a, LINE_CARD + 35);
       expect(place(two)).toEqual({ x: 208, y: under + 35 });
       store.setCardHeight(L, a, LINE_CARD);
-      store.deleteItem(L, one);
+      store.archiveCards(L, [one]);
       expect(place(two)).toEqual({ x: 0, y: under });
       store.moveCard(L, two, { x: 320, y: 64, w: 192, h: 192 });
       store.setCardHeight(L, a, LINE_CARD + 35);
@@ -525,7 +525,7 @@ describe('createNotesStore', () => {
       expect(rowsOf(store)).toEqual([[a], ['---', b]]);
       store.showInNotes(L, photo);
       expect(rowsOf(store)).toEqual([[a], ['---', photo], [b]]);
-      store.deleteItem(L, photo);
+      store.archiveCards(L, [photo]);
       expect(rowsOf(store)).toEqual([[a], ['---', b]]);
     });
 
@@ -618,20 +618,20 @@ describe('createNotesStore', () => {
       expect(store.chunkOrder(L)).toEqual([a, 'pasted']);
     });
 
-    it('deletes a card from the notes too, and undo restores both', () => {
+    it('archives a card from the notes too, and undo restores both', () => {
       const store = setup();
       const undo = store.createUndoManager(L);
       const a = store.insertTextChunk(L, null, 'a');
       const b = store.insertTextChunk(L, a, 'b');
       const c = store.insertTextChunk(L, b, 'c');
-      store.deleteItem(L, b);
+      store.archiveCards(L, [b]);
       expect(store.chunkOrder(L)).toEqual([a, c]);
       undo.undo();
       expect(store.chunkOrder(L)).toEqual([a, b, c]);
       expect(textOf(store, b)).toBe('b');
     });
 
-    it('deletes one section with its photos, or every card, and undoes', () => {
+    it('archives one section with its photos, or every card, and undoes', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'a');
       const b = store.splitChunk(L, a, 'a', '');
@@ -645,31 +645,127 @@ describe('createNotesStore', () => {
       expect(store.sectionOf(L, null)).toEqual([c]);
 
       const undo = store.createUndoManager(L);
-      expect(store.deleteNotes(L, store.sectionOf(L, b))).toEqual([
-        'display-hash',
-        'original-hash',
-      ]);
+      store.archiveCards(L, store.sectionOf(L, b));
+      expect(store.listArchive()).toHaveLength(1);
       expect(rowsOf(store)).toEqual([[a], ['---', c]]);
       expect(store.getItem(L, photo)).toBeUndefined();
       undo.undo();
       expect(rowsOf(store)).toEqual(before);
-      expect(store.deleteCards(L)).toEqual(['display-hash', 'original-hash']);
+      expect(store.listArchive()).toEqual([]);
+      store.archiveCards(L, store.chunkOrder(L));
       expect(store.chunkOrder(L)).toEqual([]);
       expect(store.sectionOf(L, null)).toEqual([]);
       undo.undo();
       expect(rowsOf(store)).toEqual(before);
     });
 
-    it('deletes photos the notes no longer show with their section', () => {
+    it('archives photos the notes no longer show with their section', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'a');
       const b = store.splitChunk(L, a, 'a', 'b');
       const [gone, shown] = store.addPhotos(L, b, [ingested(), ingested()]);
       store.updateItem(L, gone, { hidden: true });
-      store.deleteNotes(L, [shown]);
+      store.archiveCards(L, [shown]);
       expect(store.chunkOrder(L)).toEqual([a, b, gone]);
-      store.deleteNotes(L, store.sectionOf(L, b));
+      store.archiveCards(L, store.sectionOf(L, b));
       expect(store.chunkOrder(L)).toEqual([a]);
+    });
+
+    describe('the archive', () => {
+      /** Sections [a, p, q], [b, r], [c]. */
+      const three = () => {
+        const store = setup();
+        const a = store.insertTextChunk(L, null, 'a');
+        const b = store.splitChunk(L, a, 'a', 'b');
+        const c = store.splitChunk(L, b, 'b', 'c');
+        const [p, q] = store.addPhotos(L, a, [ingested(), ingested()]);
+        const [r] = store.addPhotos(L, b, [ingested()]);
+        return { store, a, b, c, p, q, r };
+      };
+      const all = (store: ReturnType<typeof setup>) => ({
+        sections: store.sections(L),
+        cards: cardsOf(store, store.chunkOrder(L)).map(
+          ({ section, ...item }) => ({ ...item, starts: section === true })
+        ),
+      });
+
+      it('puts anything back just as it was', () => {
+        const { store, a, b, c, p, q, r } = three();
+        const before = all(store);
+        const some = [[p], [q], [a], [b], [c], [r], [a, p, q], [b, r]];
+        for (const ids of [...some, [b, r, c], store.chunkOrder(L)]) {
+          const id = store.archiveCards(L, ids)!;
+          for (const gone of ids)
+            expect(store.getItem(L, gone)).toBeUndefined();
+          expect(store.referencesToHash('display-hash')).toBe(3);
+          expect(store.restoreCards(id, L)).toBe(L);
+          expect(store.sections(L)).toEqual(before.sections);
+          expect(store.listArchive()).toEqual([]);
+          expect(isTidy(boxes(store))).toBe(true);
+        }
+        store.tidy(L, true);
+        expect(all(store).cards.map(({ id }) => id)).toEqual(
+          before.cards.map(({ id }) => id)
+        );
+      });
+
+      it('finds a place when what was around it has changed', () => {
+        const { store, a, b, c, p, q, r } = three();
+        const photo = store.archiveCards(L, [q])!;
+        const section = store.archiveCards(L, [b, r])!;
+        store.archiveCards(L, [a, p]);
+        const d = store.insertTextChunk(L, null, 'd');
+        store.restoreCards(photo, L);
+        expect(store.chunkOrder(L)).toContain(q);
+        store.restoreCards(section, L);
+        expect(store.sections(L)).toContainEqual([b, r]);
+        expect(store.sections(L).flat().sort()).toEqual([q, b, r, c, d].sort());
+        expect(isTidy(boxes(store))).toBe(true);
+      });
+
+      it('goes to another leaf when its own is gone or archived', () => {
+        const { store, c } = three();
+        const other = store.createLeaf('heart');
+        const id = store.archiveCards(L, [c])!;
+        store.archiveLeaf(L);
+        expect(store.restoreCards(id, other)).toBe(other);
+        expect(store.getItem(other, c)).toMatchObject({ text: 'c' });
+      });
+
+      it('keeps a leaf as it is, and never takes the last one', () => {
+        const { store } = three();
+        expect(store.archiveLeaf(L)).toBe(false);
+        const other = store.createLeaf('heart');
+        const before = store.sections(L);
+        expect(store.archiveLeaf(L)).toBe(true);
+        expect(store.listLeaves().map(({ id }) => id)).toEqual([other]);
+        expect(store.archiveLeaf(other)).toBe(false);
+        expect(store.ensureDefaultLeaf()).toBeNull();
+        store.restoreLeaf(L);
+        expect(store.listLeaves().map(({ id }) => id)).toEqual([L, other]);
+        expect(store.sections(L)).toEqual(before);
+      });
+
+      it('lets go of photos only when deleted for good', () => {
+        const { store, b, r, p, q } = three();
+        const id = store.archiveCards(L, [b, r])!;
+        store.archiveCards(L, [p, q]);
+        expect(store.blobsInUse().shown).toEqual(['display-hash']);
+        expect(store.deleteArchived(id)).toEqual([
+          'display-hash',
+          'original-hash',
+        ]);
+        expect(store.referencesToHash('display-hash')).toBe(2);
+        expect(store.deleteArchived(L)).toEqual([]);
+      });
+
+      it('keeps nothing of a blank note', () => {
+        const { store, c } = three();
+        const blank = store.insertTextChunk(L, c, '');
+        expect(store.archiveCards(L, [blank])).toBeNull();
+        expect(store.getItem(L, blank)).toBeUndefined();
+        expect(store.listArchive()).toEqual([]);
+      });
     });
 
     it('reads the notes as one text, with their breaks', () => {
@@ -719,7 +815,7 @@ describe('createNotesStore', () => {
       y: 32,
       w: 64,
     });
-    store.deleteItem(DEFAULT_LEAF_ID, 'item-1');
+    store.archiveCards(DEFAULT_LEAF_ID, ['item-1']);
     expect(store.getItem(DEFAULT_LEAF_ID, 'item-1')).toBeUndefined();
   });
 
@@ -762,13 +858,13 @@ describe('createNotesStore', () => {
       });
     });
 
-    it('restores a deleted item with all fields on undo', () => {
+    it('restores an archived item with all fields on undo', () => {
       const store = createNotesStore(new Y.Doc());
       store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
       const undo = store.createUndoManager(DEFAULT_LEAF_ID);
       store.addItem(DEFAULT_LEAF_ID, makeItem({ x: 128 }));
       undo.stopCapturing();
-      store.deleteItem(DEFAULT_LEAF_ID, 'item-1');
+      store.archiveCards(DEFAULT_LEAF_ID, ['item-1']);
       undo.undo();
       expect(store.getItem(DEFAULT_LEAF_ID, 'item-1')).toMatchObject({
         x: 128,

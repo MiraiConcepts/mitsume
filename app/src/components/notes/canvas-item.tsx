@@ -31,6 +31,7 @@ import { FileCard, openOrSay } from './file-card';
 import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
 import { TaskBoxes } from './task-boxes';
+import { cardMark } from './use-photo-menu';
 import { VideoCard, videoSize } from './video-card';
 
 import type { Rect } from '@/notes/canvas-math';
@@ -160,6 +161,7 @@ export function CanvasItem({
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View
+        {...cardMark(item.id)}
         style={[
           styles.item,
           webCursor('pointer'),

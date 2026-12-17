@@ -1,8 +1,8 @@
 /** What happened, in a few words, and something to do about it if there is. */
 export type Toast = {
-  icon: 'check' | 'alert' | 'trash';
+  icon: 'check' | 'alert' | 'archive';
   message: string;
-  action?: { label: 'Undo'; onPress: () => void };
+  action?: { label: 'Undo' | 'Save'; onPress: () => void };
 };
 
 /** Each one shown is a new object, so the same message twice shows twice. */

@@ -18,7 +18,14 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BackIcon, CanvasIcon, CopyIcon, TrashIcon } from '@/components/icons';
+import {
+  BackIcon,
+  CanvasIcon,
+  CopyIcon,
+  SaveIcon,
+  ShareIcon,
+  ArchiveIcon,
+} from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ToastHost } from '@/components/toast-host';
@@ -58,7 +65,9 @@ export function PhotoViewer({
   id,
   onCanvas,
   onCopy,
-  onDelete,
+  onShare,
+  onSave,
+  onArchive,
   onClose,
 }: {
   leafId: string;
@@ -67,7 +76,9 @@ export function PhotoViewer({
   id: string;
   onCanvas: (id: string) => void;
   onCopy: (photo: ImageItem) => void;
-  onDelete: (id: string) => void;
+  onShare?: (photo: ImageItem) => void;
+  onSave: (photo: ImageItem) => void;
+  onArchive: (id: string) => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -90,7 +101,7 @@ export function PhotoViewer({
       photos.findIndex((photo) => photo.id === id)
     )
   );
-  // One can be deleted, here or on another device.
+  // One can be archived, here or on another device.
   const index = Math.min(chosen, photos.length - 1);
   const photo = photos[index];
   useEffect(() => {
@@ -237,15 +248,27 @@ export function PhotoViewer({
             Icon={CopyIcon}
             onPress={() => onCopy(photo)}
           />
+          {onShare && (
+            <Button
+              label="Share photo"
+              Icon={ShareIcon}
+              onPress={() => onShare(photo)}
+            />
+          )}
           <Button
-            label="Delete photo"
-            Icon={TrashIcon}
+            label="Save photo"
+            Icon={SaveIcon}
+            onPress={() => onSave(photo)}
+          />
+          <Button
+            label="Archive photo"
+            Icon={ArchiveIcon}
             onPress={() => {
               zoom.current = WHOLE;
               scale.value = 1;
               x.value = 0;
               y.value = 0;
-              onDelete(photo.id);
+              onArchive(photo.id);
             }}
           />
         </View>

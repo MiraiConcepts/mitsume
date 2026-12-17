@@ -9,6 +9,7 @@ import { openFile } from '@/notes/open-file';
 import { showToast } from '@/utils/toast';
 
 import { SelectedEdge } from './selected-edge';
+import { cardMark } from './use-photo-menu';
 
 import type { FileItem } from '@/notes/types';
 
@@ -34,6 +35,7 @@ export function FileRow({
   return (
     <Pressable
       ref={register}
+      {...cardMark(file.id)}
       accessibilityRole="button"
       accessibilityLabel={`Open ${file.name}`}
       onPress={onPress}

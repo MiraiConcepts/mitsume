@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 
-import { CopyIcon, TrashIcon } from '@/components/icons';
+import { CopyIcon, ArchiveIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
@@ -9,7 +9,7 @@ const ICON = 16;
 export const TOOLS_HEIGHT = 24;
 
 /**
- * Copy and delete for a section of the notes, at its top right while the
+ * Copy and archive for a section of the notes, at its top right while the
  * pointer is over it, or (on Android, which has none) you write in it. The
  * caller places it clear of what's in the section.
  */
@@ -19,7 +19,7 @@ export function SectionTools({
   onHover,
   onLeave,
   onCopy,
-  onDelete,
+  onArchive,
 }: {
   top: number;
   right: number;
@@ -27,12 +27,12 @@ export function SectionTools({
   onHover: () => void;
   onLeave: () => void;
   onCopy: () => void;
-  onDelete: () => void;
+  onArchive: () => void;
 }) {
   const { textSecondary, border } = theme;
   const tools = [
     { label: 'Copy section', Icon: CopyIcon, onPress: onCopy },
-    { label: 'Delete section', Icon: TrashIcon, onPress: onDelete },
+    { label: 'Archive section', Icon: ArchiveIcon, onPress: onArchive },
   ];
   return (
     <ThemedView

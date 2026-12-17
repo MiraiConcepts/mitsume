@@ -4,6 +4,7 @@ import { Linking } from 'react-native';
 import { linkAt } from '@/notes/links';
 
 import type { EditorHub } from './editor-hub';
+import type { PhotoAction } from './photo-actions';
 
 const isMac =
   typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -18,6 +19,13 @@ export const SHORTCUT_LABELS = isTouch
   : isMac
     ? { box: '⌘ K', break: '⌘ Enter' }
     : { box: 'Ctrl K', break: 'Ctrl Enter' };
+
+/** The same for what you can do to a photo. */
+export const ACTION_KEYS: Partial<Record<PhotoAction['keys'], string>> = isTouch
+  ? {}
+  : isMac
+    ? { copy: '⌘ C', save: '⌘ S', archive: '⌫' }
+    : { copy: 'Ctrl C', save: 'Ctrl S', archive: 'Del' };
 
 /**
  * mod+K and mod+Enter while typing in a note. Caught on the way down, so the

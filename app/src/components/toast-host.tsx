@@ -3,10 +3,16 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 
-import { AlertIcon, CheckIcon, TrashIcon, UndoIcon } from '@/components/icons';
+import {
+  AlertIcon,
+  ArchiveIcon,
+  CheckIcon,
+  SaveIcon,
+  UndoIcon,
+} from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
-import { AccentColor, theme, DangerColor, Spacing } from '@/constants/theme';
+import { AccentColor, theme, Spacing } from '@/constants/theme';
 import {
   currentToast,
   dismissToast,
@@ -23,7 +29,7 @@ const ICON_SIZE = 20;
 /** The dotted top edge. */
 const DOTTED = 2;
 
-const ICONS = { check: CheckIcon, alert: AlertIcon, trash: TrashIcon };
+const ICONS = { check: CheckIcon, alert: AlertIcon, archive: ArchiveIcon };
 
 /**
  * Where toasts appear: the right of the view it's put in, at the bottom or
@@ -62,6 +68,7 @@ export function ToastHost({
 function ToastBar({ toast }: { toast: Toast }) {
   const Icon = ICONS[toast.icon];
   const { action } = toast;
+  const ActionIcon = action?.label === 'Save' ? SaveIcon : UndoIcon;
   return (
     <Animated.View
       entering={FadeIn.duration(FADE_MS)}
@@ -74,10 +81,7 @@ function ToastBar({ toast }: { toast: Toast }) {
         <DashedLine weight={DOTTED} dash={DOTTED} color={RULE_STRONG} />
       </View>
       <View style={styles.body}>
-        <Icon
-          size={ICON_SIZE}
-          color={toast.icon === 'trash' ? DangerColor : AccentColor}
-        />
+        <Icon size={ICON_SIZE} color={AccentColor} />
         <ThemedText type="small" style={styles.message} numberOfLines={2}>
           {toast.message}
         </ThemedText>
@@ -100,7 +104,7 @@ function ToastBar({ toast }: { toast: Toast }) {
             }}
             style={styles.action}
           >
-            <UndoIcon size={ICON_SIZE} color={AccentColor} />
+            <ActionIcon size={ICON_SIZE} color={AccentColor} />
           </Tap>
         </>
       )}
