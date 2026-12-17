@@ -92,9 +92,16 @@ const SPOTLIGHT_MS = 1600;
 const DROP_DRAFT_MS = 300;
 /** Room left above a spotlit note when it scrolls into view. */
 const SPOTLIGHT_OFFSET = 96;
+/** The farthest the notes glide to a note, rather than jump. */
+const GLIDE_MOST = 1500;
 
 /** A note to bring into view and highlight; a new `at` repeats it. */
-export type Spotlight = { id: string; at: number };
+export type Spotlight = {
+  id: string;
+  at: number;
+  /** All of its section, rather than just the note. */
+  section?: boolean;
+};
 
 /**
  * A leaf's notes: its chunks in notes order, each one a card on the canvas
@@ -123,7 +130,6 @@ export function Notepad({
   onDeleteSection,
   onShowPhoto,
   photosOnCanvas,
-  onHidePhoto,
   spotlight,
 }: {
   leafId: string;
@@ -149,8 +155,6 @@ export function Notepad({
   onShowPhoto: (id: string) => void;
   /** That shows it on the canvas beside the notes. */
   photosOnCanvas: boolean;
-  /** Takes a photo out of the notes, leaving it on the canvas. */
-  onHidePhoto: (id: string) => void;
   /** Its card was double-clicked: scroll to the note and highlight it. */
   spotlight?: Spotlight | null;
 }) {
@@ -207,24 +211,38 @@ export function Notepad({
   const goalX = useRef<number | null>(null);
   // Each chunk's top within the scroll content, for scrolling to it.
   const tops = useRef(new Map<string, number>());
+  // On web a row says when it changes size, not when it moves, as it does when
+  // something is added above it or under a short page: asked there instead.
+  const rowTop = (id: string): number | undefined => {
+    const row =
+      Platform.OS === 'web'
+        ? (rows.current.get(id) as unknown as HTMLElement | undefined)
+        : undefined;
+    return row?.offsetTop ?? tops.current.get(id);
+  };
   // The spotlight fades once its time is up; a new one lights again.
   const [faded, setFaded] = useState<number | null>(null);
   const spotlit = spotlight ? (rowOf.get(spotlight.id) ?? null) : null;
-  const lit = spotlight && spotlight.at !== faded ? spotlit : null;
+  const lit =
+    !spotlight || !spotlit || spotlight.at === faded
+      ? []
+      : spotlight.section
+        ? store.sectionOf(leafId, spotlit).filter((id) => rowOf.get(id) === id)
+        : [spotlit];
 
   // The row to scroll to, kept until it has been laid out.
   const wanted = useRef<string | null>(null);
   const scrollToWanted = () => {
-    const top =
-      wanted.current === null ? undefined : tops.current.get(wanted.current);
+    if (wanted.current === null) return;
+    const top = rowTop(wanted.current);
     if (top === undefined) return;
     wanted.current = null;
     // Reading back through the notes now: don't snap to the end.
     atEnd.current = false;
-    scroller.current?.scrollTo({
-      y: Math.max(0, top - SPOTLIGHT_OFFSET),
-      animated: true,
-    });
+    const y = Math.max(0, top - SPOTLIGHT_OFFSET);
+    // Far off it goes at once: a long glide can be cut short on the way.
+    const near = Math.abs(y - scrollTop.current) < GLIDE_MOST;
+    scroller.current?.scrollTo({ y, animated: near });
   };
   useEffect(() => {
     if (!spotlight || spotlit === null) return;
@@ -232,6 +250,8 @@ export function Notepad({
     scrollToWanted();
     const timer = setTimeout(() => setFaded(spotlight.at), SPOTLIGHT_MS);
     return () => clearTimeout(timer);
+    // scrollToWanted only reads refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spotlight, spotlit]);
 
   // Puts the caret where it's due, once the field for it is there.
@@ -505,8 +525,7 @@ export function Notepad({
     const prev = chunks[selectedIndex - 1];
     const next = chunks[selectedIndex + 1];
     const beside = gallery[photoIndex - 1] ?? gallery[photoIndex + 1];
-    if (isTextItem(selectedBlock)) onDelete(selectedBlock.id);
-    else onHidePhoto(selectedBlock.id);
+    onDelete(selectedBlock.id);
     if (beside) selectBlock(beside.id);
     else if (prev && !isBlock(prev))
       focusNote(prev.id, (prev as TextItem).text.length);
@@ -641,14 +660,8 @@ export function Notepad({
   );
   const showTools = (head: string, underLine = starts.has(head)) => {
     const at = underLine ? Spacing.three - TOOLS_HEIGHT / 2 : -TOOLS_HEIGHT;
-    // On web a row says when it changes size, not when it moves, as they all
-    // do when something is added under a short page.
-    if (Platform.OS === 'web') {
-      const row = rows.current.get(head) as unknown as HTMLElement | undefined;
-      if (row) tops.current.set(head, row.offsetTop);
-    }
     const top = Math.max(
-      (tops.current.get(head) ?? 0) + at,
+      (rowTop(head) ?? 0) + at,
       // Clear of the status bar, which the notes scroll under.
       scrollTop.current + insets.top + Spacing.two
     );
@@ -757,7 +770,7 @@ export function Notepad({
               ) : (
                 index > 0 && <View style={styles.gap} />
               )}
-              {lit === item.id && (
+              {lit.includes(item.id) && (
                 <View
                   style={[
                     styles.lit,
@@ -766,6 +779,9 @@ export function Notepad({
                       // Below the divider, when there is one.
                       top: topOf(item.id, index) - Spacing.one,
                     },
+                    // One piece with the rows around it.
+                    item.id !== lit[0] && styles.litOn,
+                    item.id !== lit.at(-1) && styles.litBefore,
                   ]}
                 />
               )}
@@ -1061,5 +1077,14 @@ const styles = StyleSheet.create({
     right: -Spacing.two,
     bottom: -Spacing.one,
     borderRadius: Spacing.one,
+  },
+  litOn: {
+    top: -Spacing.one,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+  },
+  litBefore: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
   },
 });

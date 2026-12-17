@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { acquireBlobUrl, releaseBlobUrl } from './blob-source';
+import { acquireBlobUrl, readyBlobUrl, releaseBlobUrl } from './blob-source';
 
 /** How long to wait before looking again for a blob that isn't there yet. */
 const RETRY_MS = 2_000;
@@ -11,11 +11,12 @@ const RETRY_MOST_MS = 60_000;
  * server URL on native). Null while loading or when the blob is unavailable
  * (the item renders a placeholder): notes sync faster than photos upload, so
  * one just added elsewhere can be a moment behind, and is asked for again.
+ * One shown before is there from the first frame.
  * Acquire/release are balanced across mount, unmount, and late resolution
  * after unmount.
  */
 export function useBlobUrl(hash: string): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  const [url, setUrl] = useState(() => readyBlobUrl(hash));
   useEffect(() => {
     let live = true;
     let acquired = false;

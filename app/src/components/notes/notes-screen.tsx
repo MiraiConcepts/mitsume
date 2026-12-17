@@ -40,6 +40,7 @@ import { ShortcutBar } from './shortcut-bar';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
+import type { Tidying } from './canvas-view';
 import type { LeafView } from './view-switch';
 
 /**
@@ -180,6 +181,19 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     forgetCamera(id);
     void deleteLeafWithBlobs(store, id);
   };
+  // Asked for in a leaf's menu, for its canvas to do where you see it.
+  const [tidying, setTidying] = useState<Tidying | null>(null);
+  const tidied = useCallback(() => setTidying(null), []);
+  const tidyLeaf = (id: string, everything: boolean) => {
+    closeMenu();
+    if (id !== activeId || settings) selectLeaf(id);
+    if (narrow) {
+      setFlipped(id);
+      setLeaving(keyboardNow > 0);
+      Keyboard.dismiss();
+    }
+    setTidying({ leafId: id, everything });
+  };
   const moveLeaf = useCallback(
     (id: string, toIndex: number) => store.moveLeaf(id, toIndex),
     [store]
@@ -226,6 +240,8 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                   showCanvas={showCanvas}
                   autoFit={!narrow}
                   onView={showView}
+                  tidying={tidying?.leafId === activeId ? tidying : null}
+                  onTidied={tidied}
                 />
               )}
               <ToastHost
@@ -262,6 +278,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                         // Stays open, beside it, to move it on.
                         openMenu(menu.id, menu.at + (to - menuIndex) * STEP);
                       }}
+                      onTidy={(everything) => tidyLeaf(menu.id, everything)}
                       onDelete={() => deleteLeaf(menu.id)}
                       onClose={closeMenu}
                     />

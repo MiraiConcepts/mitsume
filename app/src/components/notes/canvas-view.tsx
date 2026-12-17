@@ -7,13 +7,18 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import {
+  Gesture,
+  GestureDetector,
+  PointerType,
+} from 'react-native-gesture-handler';
 import {
   cancelAnimation,
   runOnJS,
@@ -35,31 +40,36 @@ import {
   inView,
   resizeRect,
   resizeRectFree,
+  screenToWorld,
   snap,
   tallest,
 } from '@/notes/canvas-math';
 import { toggleTask } from '@/notes/markdown';
+import { boxAround } from '@/notes/section-boxes';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { loadCamera, loadPinned, savePinned } from '@/notes/viewport-memory';
 import { easeOut } from '@/utils/ease-out';
 import { webCursor } from '@/utils/web-cursor';
 
+import { CanvasDots } from './canvas-dots';
 import { CanvasItem } from './canvas-item';
 import { GhostRect } from './ghost-rect';
-import { GraphPaper } from './graph-paper';
 import { HighlightRing } from './highlight-ring';
+import { SectionBox } from './section-box';
 import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
 import { usePhotoSpot } from './use-photo-spot';
+import { LET_GO, PICK_UP } from './use-stir';
 import { useWheel } from './use-wheel';
 import { ZoomControl } from './zoom-control';
 
-import type { Camera, Corner, Rect, Size } from '@/notes/canvas-math';
+import type { Camera, Corner, Point, Rect, Size } from '@/notes/canvas-math';
 import type { NotesStore } from '@/notes/store';
 import type { CanvasItem as CanvasItemData, CanvasItems } from '@/notes/types';
 import type { PlacePhotos } from './use-paste';
+import type { Touch } from './use-stir';
 import type { ComponentProps } from 'react';
 import type * as Y from 'yjs';
 
@@ -78,10 +88,17 @@ const VIDEO_WIDTH = 720;
 const CALM_FRAMES = 3;
 /** It is shown after this many whatever happens. */
 const MOST_FRAMES = 20;
+/**
+ * Under this much zoom, in percent, cards are too small to do anything with:
+ * a press goes to the section it is in.
+ */
+const FAR = 50;
 /** How long revealed photos stay ringed. */
 const HIGHLIGHT_MS = 1600;
 /** Distinguishes a drag from a click so taps can reach items/deselection. */
 const PAN_MIN_DISTANCE = 4;
+/** How long a finger holds a section's box to move it, and not the canvas. */
+const HOLD_MS = 350;
 /** Release → snapped-grid ease. */
 const SETTLE = { duration: 120, easing: easeOut };
 
@@ -90,6 +107,9 @@ const SETTLE = { duration: 120, easing: easeOut };
  * where it is unless they are out of view.
  */
 export type Reveal = { ids: string[]; go: boolean };
+
+/** Asked for in the leaf's menu; `everything` is also what you arranged. */
+export type Tidying = { leafId: string; everything: boolean };
 
 /** How much of the canvas a photo you go to takes up, at most. */
 const PHOTO_SHARE = 0.6;
@@ -133,6 +153,36 @@ const revealCamera = (
   };
 };
 
+/** A section on the canvas. */
+type Section = {
+  /** Its first chunk's. */
+  id: string;
+  ids: string[];
+  /** Where it starts in the notes; none when they show nothing of it. */
+  note: string | undefined;
+};
+
+/** The sections with something on the canvas. */
+function sectionsOf(
+  store: NotesStore,
+  canvasId: string,
+  items: CanvasItems
+): Section[] {
+  return store.sections(canvasId).flatMap((chunks) => {
+    const ids = chunks.filter((id) => items[id]);
+    if (ids.length === 0) return [];
+    const note = ids.find((id) => {
+      const item = items[id];
+      return isTextItem(item) || !item.hidden;
+    });
+    return [{ id: chunks[0], ids, note }];
+  });
+}
+
+/** Their boxes: what is to be in view when everything is. */
+const framed = (sections: Section[], items: CanvasItems): Rect[] =>
+  sections.map(({ ids }) => boxAround(ids.map((id) => items[id]))!);
+
 /**
  * Where the camera is when the canvas opens, known before anything is drawn:
  * put right afterwards, the cards would be seen to jump.
@@ -141,15 +191,18 @@ function openingCamera(
   canvasId: string,
   viewport: Size,
   items: CanvasItems,
+  sections: Section[],
   autoFit: boolean,
   reveal: Reveal | null
 ): Camera {
   const home = { x: viewport.w / 2, y: viewport.h / 2, zoom: HOME_ZOOM };
   const pinned = loadPinned(canvasId);
-  const camera = !autoFit
-    ? home
-    : (pinned && loadCamera(canvasId)) ||
-      fitCamera(viewport, Object.values(items));
+  // A phone's opens on all of it too when there are sections to choose from.
+  const camera =
+    !autoFit && sections.length < 2
+      ? home
+      : (autoFit && pinned && loadCamera(canvasId)) ||
+        fitCamera(viewport, framed(sections, items));
   if (!reveal) return camera;
   const fits = autoFit && !pinned;
   return revealCamera(reveal, items, viewport, camera, fits)?.camera ?? camera;
@@ -159,6 +212,9 @@ function openingCamera(
 type Interaction =
   | { kind: 'move'; dx: number; dy: number }
   | { kind: 'resize'; corner: Corner; dx: number };
+
+/** A section being dragged: how far so far. */
+type SectionDrag = { id: string; dx: number; dy: number };
 
 /** Mid-gesture rect: follows the pointer EXACTLY (grid applies on release). */
 function freeRect(item: CanvasItemData, g: Interaction | null): Rect {
@@ -217,7 +273,7 @@ export function CanvasView(
  * The infinite pan/zoom surface. Camera lives on reanimated shared values
  * (use-camera: withDecay fling with content-aware spring landings, withTiming
  * zoom glide, exact cursor anchoring). Everything renders in SCREEN space —
- * grid, items, ghost,
+ * dots, items, ghost,
  * chrome each derive their frame from the camera via animated styles; there
  * is no transformed container (Android would clip its children's touch
  * targets). Items free-follow the pointer mid-gesture, preview their snapped
@@ -240,6 +296,9 @@ function Canvas({
   autoFit = true,
   onSpotlight,
   onReadOn,
+  onOpenSection,
+  tidying,
+  onTidy,
 }: {
   /** Its size on screen. */
   viewport: Size;
@@ -265,6 +324,12 @@ function Canvas({
   onSpotlight?: (id: string) => void;
   /** A card too long for the canvas: to the rest of it, in the notes. */
   onReadOn: (id: string) => void;
+  /** To the section this one starts, in the notes. */
+  onOpenSection: (id: string) => void;
+  /** Until it is done, which is for `onTidy` to do. */
+  tidying: Tidying | null;
+  /** Puts each section's cards together. */
+  onTidy: (tidying: Tidying) => void;
   /**
    * Keep every card in view until the camera is moved. Off on a phone,
    * where fitting shrinks cards past reading: it opens at 100% on the
@@ -295,10 +360,24 @@ function Canvas({
       ),
     [allItems, editingId]
   );
+  const order = useYSnapshot<string[]>(store.chunkListFor(canvasId));
+  const sections = useMemo(
+    () => sectionsOf(store, canvasId, items),
+    // The order of the notes says which cards are in which.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [store, canvasId, items, order]
+  );
+  const frames = useMemo(() => framed(sections, items), [sections, items]);
   const [opening] = useState(() =>
-    openingCamera(canvasId, viewport, items, autoFit, reveal)
+    openingCamera(canvasId, viewport, items, sections, autoFit, reveal)
   );
   const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId, opening);
+  const far = sections.length > 1 && zoomPercent < FAR;
+  // A section being dragged, by its first chunk.
+  const [dragging, setDraggingState] = useState<SectionDrag | null>(null);
+
+  // What you last pressed or let go of, which stirs the dots around it.
+  const [touch, setTouch] = useState<Touch | null>(null);
 
   // The one in-flight settle animation (single interacting item at a time).
   const settle = {
@@ -312,7 +391,16 @@ function Canvas({
   // Current values for the stable gesture handlers; synced every render.
   // selectedId/interaction are also written SYNCHRONOUSLY by the handlers so
   // a begin→change sequence within one frame never reads stale values.
-  const live = useRef({ items, selectedId, interaction, viewport, pinned });
+  const live = useRef({
+    items,
+    sections,
+    far,
+    dragging,
+    selectedId,
+    interaction,
+    viewport,
+    pinned,
+  });
   // What the camera was last brought to, until you move it yourself.
   const focused = useRef<{
     rect: Rect;
@@ -320,6 +408,8 @@ function Canvas({
   } | null>(null);
   useEffect(() => {
     live.current.items = items;
+    live.current.sections = sections;
+    live.current.far = far;
     live.current.viewport = viewport;
     live.current.selectedId = selectedId;
   });
@@ -340,6 +430,10 @@ function Canvas({
     const setInteraction = (next: Interaction | null) => {
       live.current.interaction = next;
       setInteractionState(next);
+    };
+    const setDragging = (next: SectionDrag | null) => {
+      live.current.dragging = next;
+      setDraggingState(next);
     };
     const clearSettle = () => setSettlingId(null);
     const cancelSettle = () => {
@@ -376,10 +470,13 @@ function Canvas({
       begin: (id: string) => {
         cancelSettle();
         setSelected(id);
+        setTouch({ id, by: PICK_UP });
         undoManager.stopCapturing();
       },
       beginSelected: () => {
         cancelSettle();
+        const { selectedId: id } = live.current;
+        if (id) setTouch({ id, by: PICK_UP });
         undoManager.stopCapturing();
       },
       moveBy: (changeX: number, changeY: number) => {
@@ -408,6 +505,7 @@ function Canvas({
         if (!id || !g) return;
         const item = current[id];
         if (!item) return;
+        setTouch({ id, by: LET_GO });
         const free = freeRect(item, g);
         const commit = commitRect(item, g);
         if (
@@ -416,7 +514,7 @@ function Canvas({
           commit.w !== item.w ||
           commit.h !== item.h
         )
-          store.updateItem(canvasId, id, commit);
+          store.moveCard(canvasId, id, commit);
         // Ease from the released free rect into the snapped one.
         if (
           free.x !== commit.x ||
@@ -428,6 +526,34 @@ function Canvas({
       },
       cancel: () => {
         if (live.current.interaction) setInteraction(null);
+      },
+      beginSection: (id: string) => {
+        cancelSettle();
+        setSelected(null);
+        setEditingId(null);
+        undoManager.stopCapturing();
+        setTouch({ id, by: PICK_UP });
+        setDragging({ id, dx: 0, dy: 0 });
+      },
+      moveSectionBy: (changeX: number, changeY: number) => {
+        const drag = live.current.dragging;
+        if (!drag) return;
+        setDragging({
+          ...drag,
+          dx: drag.dx + changeX / zoom.value,
+          dy: drag.dy + changeY / zoom.value,
+        });
+      },
+      endSection: () => {
+        const drag = live.current.dragging;
+        if (!drag) return;
+        setDragging(null);
+        setTouch({ id: drag.id, by: LET_GO });
+        const [dx, dy] = [snap(drag.dx), snap(drag.dy)];
+        if (dx || dy) store.moveSection(canvasId, drag.id, dx, dy);
+      },
+      cancelSection: () => {
+        if (live.current.dragging) setDragging(null);
       },
     };
   }, [undoManager, store, canvasId, zoom, onSelect]);
@@ -462,29 +588,82 @@ function Canvas({
   );
   useWheel(viewportRef, onWheel);
 
+  const open = useRef(onOpenSection);
+  useEffect(() => {
+    open.current = onOpenSection;
+  });
+  // The box last pressed, lit for a moment; `at` makes a repeat count.
+  const [pressed, setPressed] = useState<{ id: string; at: number } | null>(
+    null
+  );
+  useEffect(() => {
+    if (!pressed) return;
+    const timer = setTimeout(() => setPressed(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [pressed]);
+
   // Background gestures write straight to the camera shared values.
   const backgroundGesture = useMemo(() => {
+    const sectionAt = (point: Point) => {
+      const { items: cards, sections: all } = live.current;
+      // With only one there is nowhere to go.
+      if (all.length < 2) return undefined;
+      const { x, y } = screenToWorld(api.snapshot(), point);
+      return all.find(({ ids }) => {
+        const box = boxAround(ids.map((id) => cards[id]))!;
+        return (
+          x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.h
+        );
+      });
+    };
+    // Dragging a box with a mouse moves its section; a finger holds it first,
+    // as it has no other way to move around.
     const pan = Gesture.Pan()
       .minDistance(PAN_MIN_DISTANCE)
       .runOnJS(true)
-      .onStart(() => {
+      .onStart((e) => {
+        if (live.current.dragging) return;
         api.stopAll();
+        const from = { x: e.x - e.translationX, y: e.y - e.translationY };
+        const section =
+          e.pointerType === PointerType.MOUSE ? sectionAt(from) : undefined;
+        if (section) return handlers.beginSection(section.id);
         handlers.pin();
         setPanning(true);
       })
-      .onChange((e) => api.panBy(e.changeX, e.changeY))
+      .onChange((e) => {
+        if (live.current.dragging) handlers.moveSectionBy(e.changeX, e.changeY);
+        else api.panBy(e.changeX, e.changeY);
+      })
       // Every release resolves a content-aware landing: if an image sits near
       // where the momentum would rest, the camera springs it into view.
-      .onEnd((e) =>
+      .onEnd((e) => {
+        if (live.current.dragging) return handlers.endSection();
         api.fling(e.velocityX, e.velocityY, (natural) =>
           chooseFocusTarget(
             natural,
             live.current.viewport,
             Object.values(live.current.items)
           )
-        )
-      )
-      .onFinalize(() => setPanning(false));
+        );
+      })
+      .onFinalize(() => {
+        setPanning(false);
+        handlers.cancelSection();
+      });
+    const hold = Gesture.LongPress()
+      .minDuration(HOLD_MS)
+      .maxDistance(PAN_MIN_DISTANCE)
+      .runOnJS(true)
+      .onStart((e) => {
+        const section =
+          e.pointerType === PointerType.MOUSE ? undefined : sectionAt(e);
+        if (section) handlers.beginSection(section.id);
+      })
+      // Let go without a drag; during one it ends by itself, as it moved.
+      .onEnd((_e, success) => {
+        if (success) handlers.cancelSection();
+      });
     const pinch = Gesture.Pinch()
       .runOnJS(true)
       .onStart(() => {
@@ -495,12 +674,23 @@ function Canvas({
         api.pinchAt({ x: e.focalX, y: e.focalY }, e.scaleChange)
       );
     // Clicking empty canvas (reaches the background only) clears selection.
+    // With none, or with the cards too small to press, it is for the section.
     const deselect = Gesture.Tap()
+      .maxDuration(HOLD_MS)
+      // Not a swipe across the canvas.
+      .maxDistance(2 * PAN_MIN_DISTANCE)
       .runOnJS(true)
-      .onEnd((_e, success) => {
-        if (success) handlers.select(null);
+      .onEnd((e, success) => {
+        if (!success) return;
+        const { selectedId: id, far: small } = live.current;
+        handlers.select(null);
+        const section = id && !small ? undefined : sectionAt(e);
+        if (!section?.note) return;
+        setPressed({ id: section.id, at: Date.now() });
+        setTouch({ id: section.id, by: PICK_UP });
+        open.current(section.note);
       });
-    return Gesture.Simultaneous(pan, pinch, deselect);
+    return Gesture.Simultaneous(pan, hold, pinch, deselect);
   }, [api, handlers]);
 
   // Added while editing a card: they go after its note.
@@ -522,13 +712,19 @@ function Canvas({
 
   // Auto-fit: while unpinned, every card added, moved or removed (and every
   // viewport resize) reframes the canvas. It opens that way already.
-  const fitted = useRef(false);
+  // It holds still while all of them are in view as it is.
+  const fitted = useRef({ pinned, viewport, camera: opening });
   useEffect(() => {
-    const first = !fitted.current;
-    fitted.current = true;
-    if (first || !autoFit || pinned) return;
-    api.fitTo(fitCamera(viewport, Object.values(items)), true);
-  }, [autoFit, pinned, viewport, items, api]);
+    const was = fitted.current;
+    const same = was.pinned === pinned && was.viewport === viewport;
+    was.pinned = pinned;
+    was.viewport = viewport;
+    if (!autoFit || pinned) return;
+    const all = boundsOf(frames);
+    if (same && (!all || inView(was.camera, viewport, all))) return;
+    was.camera = fitCamera(viewport, frames);
+    api.flyTo(was.camera);
+  }, [autoFit, pinned, viewport, frames, api]);
   // Where it doesn't fit itself, a canvas that changes size (the keyboard goes,
   // or the screen is turned) keeps what you were looking at in the middle.
   const sized = useRef<Size | null>(null);
@@ -567,8 +763,17 @@ function Canvas({
 
   const fitOnce = () => {
     focused.current = null;
-    api.fitTo(fitCamera(viewport, Object.values(items)), true);
+    api.flyTo(fitCamera(viewport, frames));
   };
+  const tidyUp = useEffectEvent((asked: Tidying) => {
+    onTidy(asked);
+    handlers.unpin();
+    focused.current = null;
+    const now = store.itemsMapFor(canvasId).toJSON() as CanvasItems;
+    const all = sectionsOf(store, canvasId, now);
+    fitted.current.camera = fitCamera(viewport, framed(all, now));
+    api.flyTo(fitted.current.camera);
+  });
 
   // Double-click: glide the card front and centre, show its note in the
   // notes, and (a text card) start editing it right there.
@@ -663,6 +868,13 @@ function Canvas({
     });
     return () => cancelAnimationFrame(next);
   }, []);
+  // Once its cards are measured, when the canvas opened for it.
+  const tidied = useRef<Tidying | null>(null);
+  useEffect(() => {
+    if (!tidying || !settled || tidied.current === tidying) return;
+    tidied.current = tidying;
+    tidyUp(tidying);
+  }, [tidying, settled]);
 
   const viewportCenter = () => ({ x: viewport.w / 2, y: viewport.h / 2 });
   const zoomStep = (direction: 1 | -1) => {
@@ -681,6 +893,20 @@ function Canvas({
     (a, b) => a.z - b.z || a.id.localeCompare(b.id)
   );
   const selectedItem = selectedId ? (items[selectedId] ?? null) : null;
+  // Where a card is drawn: with the pointer while it, or its section, is
+  // being dragged.
+  const dragged = dragging && sections.find(({ id }) => id === dragging.id);
+  const placeOf = (item: CanvasItemData): Rect => {
+    if (item.id === selectedId) return freeRect(item, interaction);
+    const { x, y, w, h } = item;
+    return dragging && dragged?.ids.includes(item.id)
+      ? { x: x + dragging.dx, y: y + dragging.dy, w, h }
+      : { x, y, w, h };
+  };
+  const boxes = sections.map((section) => ({
+    ...section,
+    rect: boxAround(section.ids.map((id) => placeOf(items[id])))!,
+  }));
   const chromeRect = selectedItem ? freeRect(selectedItem, interaction) : null;
   const ghost =
     selectedItem && interaction ? commitRect(selectedItem, interaction) : null;
@@ -691,26 +917,50 @@ function Canvas({
         ref={viewportRef}
         style={[styles.viewport, webCursor(panning ? 'grabbing' : 'grab')]}
       >
-        <GraphPaper
+        <CanvasDots
           size={viewport}
           start={opening}
+          boxes={settled ? boxes.map(({ rect }) => rect) : []}
+          touch={touch}
+          touched={boxes.findIndex(
+            ({ id, ids }) => id === touch?.id || ids.includes(touch?.id ?? '')
+          )}
+          drag={{
+            x: dragging?.dx ?? interaction?.dx ?? 0,
+            y:
+              dragging?.dy ??
+              (interaction?.kind === 'move' ? interaction.dy : 0),
+          }}
           tx={tx}
           ty={ty}
           zoom={zoom}
         />
         <GestureDetector gesture={backgroundGesture}>
-          <View style={styles.surface} collapsable={false} />
+          <View
+            style={[
+              styles.surface,
+              far && [styles.overCards, webCursor('pointer')],
+            ]}
+            collapsable={false}
+          />
         </GestureDetector>
+        {settled &&
+          boxes.map(({ id, rect }) => (
+            <SectionBox
+              key={id}
+              rect={rect}
+              lit={id === pressed?.id || id === dragging?.id}
+              tx={tx}
+              ty={ty}
+              zoom={zoom}
+            />
+          ))}
         {sorted.map((item) => (
           <CanvasItem
             key={item.id}
             item={item}
             hidden={!settled}
-            rect={
-              item.id === selectedId
-                ? freeRect(item, interaction)
-                : { x: item.x, y: item.y, w: item.w, h: item.h }
-            }
+            rect={placeOf(item)}
             settling={item.id === settlingId}
             settle={settle}
             tx={tx}
@@ -827,6 +1077,10 @@ const styles = StyleSheet.create({
   viewport: {
     flex: 1,
     overflow: 'hidden',
+  },
+  // Where cards are too small to press, the canvas takes what is for them.
+  overCards: {
+    zIndex: 999_997,
   },
   surface: {
     position: 'absolute',

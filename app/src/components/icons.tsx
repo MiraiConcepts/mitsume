@@ -22,6 +22,8 @@ import {
   ChangeIconBody,
   MoveDownBody,
   MoveUpBody,
+  TidyAllBody,
+  TidyBody,
   ExportBody,
   LeafIconBodies,
   BackBody,
@@ -65,6 +67,8 @@ export const PlusIcon = icon(PlusBody);
 export const TrashIcon = icon(TrashBody);
 export const UndoIcon = icon(UndoBody);
 export const ChangeIconIcon = icon(ChangeIconBody);
+export const TidyIcon = icon(TidyBody);
+export const TidyAllIcon = icon(TidyAllBody);
 export const MoveUpIcon = icon(MoveUpBody);
 export const MoveDownIcon = icon(MoveDownBody);
 export const ExportIcon = icon(ExportBody);

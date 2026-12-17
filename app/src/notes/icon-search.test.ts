@@ -2,8 +2,8 @@ import { searchIcons } from './icon-search';
 
 describe('searchIcons', () => {
   it('has them all until you type', () => {
-    expect(searchIcons('')).toHaveLength(60);
-    expect(searchIcons('  ')).toHaveLength(60);
+    expect(searchIcons('')).toHaveLength(90);
+    expect(searchIcons('  ')).toHaveLength(90);
   });
 
   it('finds one by its name first, then by what it is for', () => {

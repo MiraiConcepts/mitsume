@@ -3,15 +3,27 @@ import * as Y from 'yjs';
 import { createNoteId } from '@/utils/note-id';
 
 import {
+  CENTER_SLOT,
+  LINE_CARD,
+  SLOT,
   enlargeCard,
   growCard,
-  placeInRings,
-  placePhotos,
+  placeBlock,
 } from './canvas-math';
 import { soleLink } from './links';
+import {
+  CARD_GAP,
+  arrangeCards,
+  arrangeSections,
+  boxAround,
+  isArranged,
+  isTidy,
+  makeRoom,
+  placeBox,
+} from './section-boxes';
 import { diffEdit } from './text-edit';
 
-import type { Rect, Size } from './canvas-math';
+import type { Point, Rect, Size } from './canvas-math';
 import type { CanvasItem, ImageItem, IngestedImage, LeafMeta } from './types';
 
 /**
@@ -254,20 +266,24 @@ export function createNotesStore(doc: Y.Doc) {
 
   /** Takes away the break before a chunk, joining the two sections. */
   const removeBreak = (leafId: string, id: string) =>
-    doc.transact(() => {
-      const order = chunkOrder(leafId);
-      for (let i = order.indexOf(id); i >= 0; i -= 1) {
-        itemsMapFor(leafId).get(order[i])!.set('section', false);
-        // It may belong to photos just above that the notes don't show.
-        if (
-          i === 0 ||
-          !itemsMapFor(leafId)
-            .get(order[i - 1])!
-            .get('hidden')
-        )
-          break;
-      }
-    }, TYPING_ORIGIN);
+    doc.transact(
+      () =>
+        withRoom(leafId, () => {
+          const order = chunkOrder(leafId);
+          for (let i = order.indexOf(id); i >= 0; i -= 1) {
+            itemsMapFor(leafId).get(order[i])!.set('section', false);
+            // It may belong to photos just above that the notes don't show.
+            if (
+              i === 0 ||
+              !itemsMapFor(leafId)
+                .get(order[i - 1])!
+                .get('hidden')
+            )
+              break;
+          }
+        }),
+      TYPING_ORIGIN
+    );
 
   /** Deletes a chunk and its card; the rest of its section stays one. */
   const removeChunk = (leafId: string, id: string) => {
@@ -313,21 +329,177 @@ export function createNotesStore(doc: Y.Doc) {
     h: yItem.get('h') as number,
   });
 
-  /** Where a new text card lands: the first free slot around the centre. */
-  const placeText = (leafId: string): Rect =>
-    placeInRings([...itemsMapFor(leafId).values()].map(rectOf));
+  /** All the chunks of each section in order, hidden photos included. */
+  const sections = (leafId: string): string[][] => {
+    const starts = sectionStarts(leafId);
+    const all: string[][] = [];
+    for (const id of chunkOrder(leafId)) {
+      if (all.length === 0 || starts.has(id)) all.push([]);
+      all.at(-1)!.push(id);
+    }
+    return all;
+  };
+
+  const rectsOf = (leafId: string, ids: readonly string[]): Rect[] =>
+    ids.map((id) => rectOf(itemsMapFor(leafId).get(id)!));
+
+  /** Whether a chunk has a card: a blank note has none until you type. */
+  const hasCard = (leafId: string, id: string): boolean =>
+    textOf(leafId, id)?.length !== 0;
+
+  /** The sections that have cards: which, and the box around them. */
+  const boxesOf = (leafId: string) =>
+    sections(leafId).flatMap((all) => {
+      const ids = all.filter((id) => hasCard(leafId, id));
+      const rect = boxAround(rectsOf(leafId, ids));
+      return rect ? [{ ids, rect }] : [];
+    });
+
+  const shift = (
+    leafId: string,
+    ids: readonly string[],
+    dx: number,
+    dy: number
+  ) => {
+    if (dx === 0 && dy === 0) return;
+    for (const id of ids) {
+      const yItem = itemsMapFor(leafId).get(id)!;
+      yItem.set('x', (yItem.get('x') as number) + dx);
+      yItem.set('y', (yItem.get('y') as number) + dy);
+    }
+  };
+
+  /** What arrangeCards goes by. */
+  const sizedOf = (leafId: string, ids: readonly string[]) =>
+    ids.map((id) => {
+      const text = textOf(leafId, id);
+      return {
+        ...rectOf(itemsMapFor(leafId).get(id)!),
+        id,
+        words: text !== null && soleLink(text.toString()) === null,
+      };
+    });
+
+  const putAt = (leafId: string, id: string, x: number, y: number) => {
+    const yItem = itemsMapFor(leafId).get(id)!;
+    if (yItem.get('x') !== x) yItem.set('x', x);
+    if (yItem.get('y') !== y) yItem.set('y', y);
+  };
+
+  /** Arranges a section's cards from this top left corner on. */
+  const arrangeAt = (
+    leafId: string,
+    ids: readonly string[],
+    { x, y }: Point
+  ) => {
+    const rects = arrangeCards(sizedOf(leafId, ids));
+    const box = boxAround(rects)!;
+    ids.forEach((id, i) =>
+      putAt(leafId, id, rects[i].x + x - box.x, rects[i].y + y - box.y)
+    );
+  };
+
+  /**
+   * Makes a change, then puts the sections it touched right: one that was
+   * arranged is arranged again (unless you put a card somewhere yourself,
+   * `byHand`), and the others make way for what it became (see makeRoom).
+   * `change` hears whether the sections are tidy, each clear of the others.
+   * Where they aren't, as on a canvas from before sections had cards, nothing
+   * else is moved: that is up to Tidy. Within a transaction.
+   */
+  const withRoom = (
+    leafId: string,
+    change: (tidy: boolean) => void,
+    byHand = false
+  ) => {
+    const before = boxesOf(leafId).map((box) => ({
+      ...box,
+      arranged: isArranged(sizedOf(leafId, box.ids)),
+    }));
+    const tidy = isTidy(before.map(({ rect }) => rect));
+    change(tidy);
+    if (!tidy) return;
+    const same = (a: Rect, b: Rect) =>
+      a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+    const touched = boxesOf(leafId).flatMap(({ ids, rect }) => {
+      const were = before.filter((box) =>
+        box.ids.some((id) => ids.includes(id))
+      );
+      const [was] = were;
+      const arranged = were.every((box) => box.arranged);
+      const still =
+        were.length === 1 &&
+        was.ids.join() === ids.join() &&
+        same(was.rect, rect) &&
+        (!arranged || isArranged(sizedOf(leafId, ids)));
+      return still ? [] : [{ ids, was, arranged: were.length > 0 && arranged }];
+    });
+    for (const { ids, was, arranged } of touched) {
+      if (arranged && !byHand && !isArranged(sizedOf(leafId, ids)))
+        arrangeAt(leafId, ids, was.rect);
+      const now = boxesOf(leafId);
+      const next = makeRoom(
+        now.map(({ rect }) => rect),
+        now.findIndex((box) => box.ids[0] === ids[0]),
+        was?.rect ?? null
+      );
+      now.forEach((box, i) =>
+        shift(leafId, box.ids, next[i].x - box.rect.x, next[i].y - box.rect.y)
+      );
+    }
+  };
+
+  /**
+   * The cards a card has to mind: the others of its section, which has its
+   * box to itself, or all of them where the sections aren't tidy.
+   */
+  const besides = (leafId: string, id: string, tidy: boolean): string[] =>
+    (tidy
+      ? sections(leafId).find((ids) => ids.includes(id))!
+      : chunkOrder(leafId)
+    ).filter((other) => other !== id && hasCard(leafId, other));
+
+  /** Arranges these cards, a section's, clear of the other sections. */
+  const placeSection = (leafId: string, ids: readonly string[]) => {
+    const others = boxesOf(leafId)
+      .filter((box) => !box.ids.some((id) => ids.includes(id)))
+      .map(({ rect }) => rect);
+    const box = boxAround(arrangeCards(sizedOf(leafId, ids)));
+    if (!box) return;
+    const middle = { x: CENTER_SLOT.x + box.x, y: CENTER_SLOT.y + box.y };
+    arrangeAt(leafId, ids, others.length ? placeBox(box, others) : middle);
+  };
+
+  /**
+   * Gives a new card, already in the notes, its place: with its section's.
+   * Where the sections aren't tidy it may cover none of the others' either.
+   */
+  const placeCard = (leafId: string, id: string, tidy: boolean) => {
+    const own = besides(leafId, id, true);
+    if (own.length === 0 && tidy) return placeSection(leafId, [id]);
+    const yItem = itemsMapFor(leafId).get(id)!;
+    const { x, y } = placeBlock(
+      rectOf(yItem),
+      rectsOf(leafId, own),
+      rectsOf(leafId, besides(leafId, id, tidy))
+    );
+    putAt(leafId, id, x, y);
+  };
 
   const putTextItem = (
     leafId: string,
     id: string,
-    rect: Rect,
     text: string,
     section = false
   ) => {
     const yItem = new Y.Map<unknown>();
     yItem.set('id', id);
     yItem.set('kind', 'text');
-    for (const key of ['x', 'y', 'w', 'h'] as const) yItem.set(key, rect[key]);
+    // Until it is in the notes, which say what it goes by (see placeCard).
+    yItem.set('x', 0);
+    yItem.set('y', 0);
+    yItem.set('w', SLOT);
+    yItem.set('h', LINE_CARD);
     yItem.set('z', nextZ(leafId));
     yItem.set('section', section);
     yItem.set('text', new Y.Text(text));
@@ -356,10 +528,15 @@ export function createNotesStore(doc: Y.Doc) {
     text = ''
   ): string => {
     const id = createNoteId();
-    doc.transact(() => {
-      putTextItem(leafId, id, placeText(leafId), text);
-      listAfter(leafId, afterId, id);
-    }, TYPING_ORIGIN);
+    doc.transact(
+      () =>
+        withRoom(leafId, (tidy) => {
+          putTextItem(leafId, id, text);
+          listAfter(leafId, afterId, id);
+          placeCard(leafId, id, tidy);
+        }),
+      TYPING_ORIGIN
+    );
     return id;
   };
 
@@ -367,7 +544,14 @@ export function createNotesStore(doc: Y.Doc) {
   const setChunkText = (leafId: string, id: string, next: string) => {
     const text = textOf(leafId, id);
     if (!text || text.toString() === next) return;
-    doc.transact(() => applyText(text, next), TYPING_ORIGIN);
+    doc.transact(() => {
+      if (text.length > 0) return applyText(text, next);
+      // It gets a card: where it was to go can have been taken since.
+      withRoom(leafId, (tidy) => {
+        applyText(text, next);
+        placeCard(leafId, id, tidy);
+      });
+    }, TYPING_ORIGIN);
   };
 
   /**
@@ -397,23 +581,27 @@ export function createNotesStore(doc: Y.Doc) {
   };
 
   /**
-   * A text card growing (or shrinking back) to fit its text, shoving the
-   * cards in its column out of the way (see growCard). Follows the typing,
+   * A text card growing (or shrinking) to fit its text, shoving the cards
+   * under it out of the way (see growCard). Follows the typing,
    * so like typing it isn't a canvas undo step.
    */
   const setCardHeight = (leafId: string, id: string, h: number) => {
     const items = itemsMapFor(leafId);
     const yItem = items.get(id);
     if (!yItem || yItem.get('h') === h) return;
-    const others = [...items.entries()]
-      .filter(([other]) => other !== id)
-      .map(([other, y]) => ({ id: other, rect: rectOf(y) }));
-    const { rect, moves } = growCard(rectOf(yItem), h, others);
-    doc.transact(() => {
-      yItem.set('y', rect.y);
-      yItem.set('h', rect.h);
-      for (const move of moves) items.get(move.id)?.set('y', move.y);
-    }, TYPING_ORIGIN);
+    doc.transact(
+      () =>
+        withRoom(leafId, (tidy) => {
+          const others = besides(leafId, id, tidy).map((other) => ({
+            id: other,
+            rect: rectOf(items.get(other)!),
+          }));
+          const { moves } = growCard(rectOf(yItem), h, others);
+          yItem.set('h', h);
+          for (const move of moves) items.get(move.id)?.set('y', move.y);
+        }),
+      TYPING_ORIGIN
+    );
   };
 
   /**
@@ -426,14 +614,16 @@ export function createNotesStore(doc: Y.Doc) {
     if (!yItem) return;
     const card = rectOf(yItem);
     if (card.w === size.w && card.h === size.h) return;
-    const others = [...items.entries()]
-      .filter(([other]) => other !== id)
-      .map(([, y]) => rectOf(y));
-    const rect = enlargeCard(card, size, others);
-    doc.transact(() => {
-      for (const key of ['x', 'y', 'w', 'h'] as const)
-        yItem.set(key, rect[key]);
-    }, TYPING_ORIGIN);
+    doc.transact(
+      () =>
+        withRoom(leafId, (tidy) => {
+          const others = rectsOf(leafId, besides(leafId, id, tidy));
+          const rect = enlargeCard(card, size, others);
+          for (const key of ['x', 'y', 'w', 'h'] as const)
+            yItem.set(key, rect[key]);
+        }),
+      TYPING_ORIGIN
+    );
   };
 
   /**
@@ -452,13 +642,25 @@ export function createNotesStore(doc: Y.Doc) {
       before.trim() === '' && (after === '' || chunkOrder(leafId)[0] !== id);
     const newId = still ? id : createNoteId();
     doc.transact(() => {
+      const tidy = isTidy(boxesOf(leafId).map(({ rect }) => rect));
       const text = textOf(leafId, id);
+      const blank = !hasCard(leafId, id);
+      // Blank until now, what is before the break gets its card first.
+      if (blank && !still) setChunkText(leafId, id, before);
       if (text) applyText(text, still ? after : before);
       if (still) itemsMapFor(leafId).get(id)?.set('section', true);
       else {
-        putTextItem(leafId, newId, placeText(leafId), after, true);
+        putTextItem(leafId, newId, after, true);
         listAfter(leafId, id, newId);
       }
+      // What follows the break goes along, to a box of its own.
+      const own = sections(leafId).find((ids) => ids.includes(newId))!;
+      if (tidy && own[0] === newId)
+        placeSection(
+          leafId,
+          own.filter((each) => each === newId || hasCard(leafId, each))
+        );
+      else if (blank || !still) placeCard(leafId, newId, false);
     }, TYPING_ORIGIN);
     return newId;
   };
@@ -480,11 +682,16 @@ export function createNotesStore(doc: Y.Doc) {
     if (!prevId || !prev || !text) return null;
     const caret = prev.length;
     const body = text.toString();
-    doc.transact(() => {
-      if (body) prev.insert(caret, caret > 0 ? `\n${body}` : body);
-      itemsMapFor(leafId).delete(id);
-      unlist(leafId, id);
-    }, TYPING_ORIGIN);
+    doc.transact(
+      () =>
+        withRoom(leafId, (tidy) => {
+          if (body) prev.insert(caret, caret > 0 ? `\n${body}` : body);
+          itemsMapFor(leafId).delete(id);
+          unlist(leafId, id);
+          if (body && caret === 0) placeCard(leafId, prevId, tidy);
+        }),
+      TYPING_ORIGIN
+    );
     return { id: prevId, caret };
   };
 
@@ -505,9 +712,10 @@ export function createNotesStore(doc: Y.Doc) {
       if (notepad.length === 0) continue;
       const id = `notepad-${leafId}`;
       doc.transact(() => {
-        if (!itemsMapFor(leafId).has(id))
-          putTextItem(leafId, id, placeText(leafId), notepad.toString());
+        const made = !itemsMapFor(leafId).has(id);
+        if (made) putTextItem(leafId, id, notepad.toString());
         listAfter(leafId, null, id);
+        if (made) placeCard(leafId, id, false);
         notepad.delete(0, notepad.length);
       });
     }
@@ -566,8 +774,7 @@ export function createNotesStore(doc: Y.Doc) {
    * join the one in the section of the note they were pasted in (`afterId`;
    * null = the top, omitted = the last one). Without one they start it, under
    * that note, or above it when it is still blank, so you go on writing
-   * below. Their cards land by the gallery's, or the note's own (see
-   * placePhotos). Returns their ids, in order.
+   * below. Their cards land among the section's. Returns their ids, in order.
    */
   const addPhotos = (
     leafId: string,
@@ -604,25 +811,28 @@ export function createNotesStore(doc: Y.Doc) {
 
     const blank = !joins && note !== null && textOf(leafId, note)?.length === 0;
     const last = joins ? gallery : blank ? at - 1 : at;
-    const beside = order[joins ? gallery : at];
-    const rects = placePhotos(
-      images.map((image) => ({ w: image.displayW, h: image.displayH })),
-      beside ? rectOf(items.get(beside)!) : null,
-      [...items.values()].map(rectOf)
-    );
     const ids = images.map(() => createNoteId());
     transactUI(() => {
-      images.forEach((image, i) => {
-        const item: ImageItem = {
-          ...image,
-          ...rects[i],
-          id: ids[i],
-          z: nextZ(leafId),
-          section: i === 0 && blank && starts.has(note),
-        };
-        addItem(leafId, item, i > 0 ? ids[i - 1] : (order[last] ?? null));
+      withRoom(leafId, (tidy) => {
+        images.forEach((image, i) => {
+          const item: ImageItem = {
+            ...image,
+            x: 0,
+            y: 0,
+            w: SLOT,
+            h: Math.max(
+              1,
+              Math.round((SLOT * image.displayH) / image.displayW)
+            ),
+            id: ids[i],
+            z: nextZ(leafId),
+            section: i === 0 && blank && starts.has(note),
+          };
+          addItem(leafId, item, i > 0 ? ids[i - 1] : (order[last] ?? null));
+          if (i === 0 && blank) items.get(note)!.set('section', false);
+          placeCard(leafId, ids[i], tidy);
+        });
       });
-      if (blank) items.get(note)!.set('section', false);
     });
     return ids;
   };
@@ -649,23 +859,24 @@ export function createNotesStore(doc: Y.Doc) {
     const here = split && before === '' ? id : null;
     const linkId = here ?? createNoteId();
     const restId = after.trim() === '' ? null : createNoteId();
-    transactUI(() => {
-      if (text && split) applyText(text, here ? link : before);
-      if (!here) {
-        putTextItem(leafId, linkId, placeText(leafId), link);
-        listAfter(leafId, id, linkId);
-      }
-      if (restId) {
-        putTextItem(leafId, restId, placeText(leafId), after);
-        listAfter(leafId, linkId, restId);
-      }
-    });
+    transactUI(() =>
+      withRoom(leafId, (tidy) => {
+        if (text && split) applyText(text, here ? link : before);
+        if (here && body === '') placeCard(leafId, linkId, tidy);
+        if (!here) {
+          putTextItem(leafId, linkId, link);
+          listAfter(leafId, id, linkId);
+          placeCard(leafId, linkId, tidy);
+        }
+        if (restId) {
+          putTextItem(leafId, restId, after);
+          listAfter(leafId, linkId, restId);
+          placeCard(leafId, restId, tidy);
+        }
+      })
+    );
     return { link: linkId, rest: restId };
   };
-
-  /** Takes a photo out of the notes; its card stays. Undoable. */
-  const hideFromNotes = (leafId: string, id: string) =>
-    transactUI(() => itemsMapFor(leafId).get(id)?.set('hidden', true));
 
   /** Puts a photo back in the notes, where it was. Undoable. */
   const showInNotes = (leafId: string, id: string) =>
@@ -683,9 +894,68 @@ export function createNotesStore(doc: Y.Doc) {
         if (value !== undefined) yItem.set(key, value);
     });
 
+  /**
+   * Puts a card you dragged or resized where you let go; any it would cover
+   * there make way. One undo step.
+   */
+  const moveCard = (leafId: string, id: string, rect: Rect) =>
+    transactUI(() =>
+      withRoom(
+        leafId,
+        (tidy) => {
+          const yItem = itemsMapFor(leafId).get(id);
+          if (!yItem) return;
+          const was = rectOf(yItem);
+          for (const key of ['x', 'y', 'w', 'h'] as const)
+            if (yItem.get(key) !== rect[key]) yItem.set(key, rect[key]);
+          if (!yItem.get('placed')) yItem.set('placed', true);
+          const others = besides(leafId, id, tidy);
+          // Resized, it pushes outwards; dropped, they go the shortest way.
+          const resized = was.w !== rect.w || was.h !== rect.h;
+          const [, ...next] = makeRoom(
+            [rect, ...rectsOf(leafId, others)],
+            0,
+            resized ? was : null,
+            CARD_GAP
+          );
+          others.forEach((other, i) =>
+            putAt(leafId, other, next[i].x, next[i].y)
+          );
+        },
+        true
+      )
+    );
+
+  /** Moves the section chunk `id` is in, all its cards. One undo step. */
+  const moveSection = (leafId: string, id: string, dx: number, dy: number) =>
+    transactUI(() => {
+      const own = sections(leafId).find((ids) => ids.includes(id));
+      if (own) withRoom(leafId, () => shift(leafId, own, dx, dy), true);
+    });
+
+  /**
+   * Arranges every section, and all of them in even columns, in the order of
+   * the notes. One you put a card in somewhere yourself only moves as a
+   * whole, unless it is to do `everything`. One undo step.
+   */
+  const tidy = (leafId: string, everything = false) =>
+    transactUI(() => {
+      const items = itemsMapFor(leafId);
+      if (everything)
+        for (const item of items.values())
+          if (item.has('placed')) item.delete('placed');
+      const places = arrangeSections(
+        boxesOf(leafId).map(({ ids }) => ({
+          cards: sizedOf(leafId, ids),
+          keep: ids.some((id) => items.get(id)?.get('placed') === true),
+        }))
+      );
+      for (const [id, { x, y }] of places) putAt(leafId, id, x, y);
+    });
+
   /** Deletes a card, and so its chunk in the notes. */
   const deleteItem = (canvasId: string, itemId: string) =>
-    transactUI(() => removeChunk(canvasId, itemId));
+    transactUI(() => withRoom(canvasId, () => removeChunk(canvasId, itemId)));
 
   /**
    * The chunks the notes show in the section `id` is in, in order; the last
@@ -701,17 +971,33 @@ export function createNotesStore(doc: Y.Doc) {
     return rows.slice(Math.max(from, 0), to).flatMap(({ ids }) => ids);
   };
 
+  /** The blobs these items are made of. */
+  const hashesOf = (yItems: readonly YItem[]): string[] =>
+    yItems
+      .flatMap((yItem) => [yItem.get('displayHash'), yItem.get('originalHash')])
+      .filter((hash) => typeof hash === 'string');
+
   /**
-   * Deletes these notes; photos among them stay on the canvas, like any
-   * taken out of the notes. One undo step.
+   * Deletes these chunks and their cards, and with all that the notes show of
+   * a section also the photos they don't (see `hidden`). One undo step.
+   * Returns the blob hashes the photos referenced (see delete-item).
    */
-  const deleteNotes = (leafId: string, ids: readonly string[]) =>
-    transactUI(() => {
-      for (const id of ids) {
-        if (textOf(leafId, id)) removeChunk(leafId, id);
-        else itemsMapFor(leafId).get(id)?.set('hidden', true);
-      }
+  const deleteNotes = (leafId: string, ids: readonly string[]): string[] => {
+    const items = itemsMapFor(leafId);
+    const gone = sections(leafId).flatMap((section) => {
+      const shown = section.filter((id) => !items.get(id)!.get('hidden'));
+      return shown.length > 0 && shown.every((id) => ids.includes(id))
+        ? section
+        : section.filter((id) => ids.includes(id));
     });
+    const hashes = hashesOf(gone.map((id) => items.get(id)!));
+    transactUI(() =>
+      withRoom(leafId, () => {
+        for (const id of gone) removeChunk(leafId, id);
+      })
+    );
+    return hashes;
+  };
 
   /**
    * Deletes every card. One undo step. Returns the blob hashes the photos
@@ -719,9 +1005,7 @@ export function createNotesStore(doc: Y.Doc) {
    */
   const deleteCards = (leafId: string): string[] => {
     const items = itemsMapFor(leafId);
-    const hashes = [...items.values()]
-      .flatMap((yItem) => [yItem.get('displayHash'), yItem.get('originalHash')])
-      .filter((hash) => typeof hash === 'string');
+    const hashes = hashesOf([...items.values()]);
     transactUI(() => {
       items.clear();
       const list = chunkListFor(leafId);
@@ -828,10 +1112,13 @@ export function createNotesStore(doc: Y.Doc) {
     addItem,
     addPhotos,
     addLink,
-    hideFromNotes,
     showInNotes,
     updateItem,
+    moveCard,
+    moveSection,
+    tidy,
     deleteItem,
+    sections,
     sectionOf,
     deleteNotes,
     deleteCards,

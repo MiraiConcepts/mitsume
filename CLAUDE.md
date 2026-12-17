@@ -10,12 +10,13 @@ chunk is a text card, an image chunk an image card. Typing `---` on its own
 line splits a chunk and starts a section; Backspace at a chunk's start merges
 it up; deleting a
 card deletes its chunk. The notes are one section until a
-break; a section's photos share one masonry gallery, and taking a photo out of
-the notes keeps its card. Moving a card never changes the notes order (a
+break; a section's photos share one masonry gallery.
+On the canvas each section is drawn as
+one card around its own (`section-boxes.ts`); pressing it goes to it in the notes. Moving a card never changes the notes order (a
 separate per-leaf root array, `chunks:<leafId>`). The rail on the far left
 switches, adds (+, icons beside it) and reorders (mouse drag, web only)
 leaves; pressing the open one, or right-click / Android long-press on any,
-opens its menu: change icon, move, delete (asks first, never the last one). A
+opens its menu: change icon, move, tidy, delete (asks first, never the last). A
 leaf always opens on its notes. The gear at the rail's foot opens the settings
 (`app/src/settings/`), kept per device, not synced. In
 code the canvas half keeps `canvas`/`item` names; the doc's root map is still

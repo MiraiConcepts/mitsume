@@ -9,6 +9,7 @@ import { Spacing, theme } from '@/constants/theme';
 import {
   deleteCardsWithBlobs,
   deleteItemWithBlobs,
+  deleteNotesWithBlobs,
   restoreBlobs,
 } from '@/notes/delete-item';
 import { copyImage } from '@/notes/copy-image';
@@ -24,7 +25,7 @@ import { NOTES_ID, useSelectAll } from './use-select-all';
 import { usePhotoSpot } from './use-photo-spot';
 import { useUndoLast } from './use-undo-last';
 
-import type { Reveal } from './canvas-view';
+import type { Reveal, Tidying } from './canvas-view';
 import type { Spotlight } from './notepad';
 import type { PlacePhotos } from './use-paste';
 import type { Half } from './use-select-all';
@@ -55,6 +56,8 @@ export function OpenLeaf({
   showCanvas,
   autoFit,
   onView,
+  tidying,
+  onTidied,
 }: {
   leafId: string;
   store: NotesStore;
@@ -64,6 +67,9 @@ export function OpenLeaf({
   autoFit: boolean;
   /** Where only one half shows: switch to this one. */
   onView: (view: 'notes' | 'canvas') => void;
+  /** The canvas is to be tidied; `onTidied` once it is. */
+  tidying: Tidying | null;
+  onTidied: () => void;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectedId = selection?.id ?? null;
@@ -159,9 +165,15 @@ export function OpenLeaf({
 
   const deleteCard = useCallback(
     (id: string) => {
-      if (!store.getItem(leafId, id)) return;
+      const item = store.getItem(leafId, id);
+      if (!item) return;
+      const what = isTextItem(item)
+        ? 'Card'
+        : isFileItem(item)
+          ? 'File'
+          : 'Photo';
       step(
-        { icon: 'trash', message: 'Card deleted' },
+        { icon: 'trash', message: `${what} deleted` },
         () => void deleteItemWithBlobs(store, leafId, id)
       );
       setSelection(null);
@@ -175,16 +187,10 @@ export function OpenLeaf({
       .filter((item) => item !== undefined)
       .filter((item) => !isTextItem(item));
   const deleteSection = (ids: string[]) => {
-    const left = photosIn(ids);
-    const files = left.filter(isFileItem).length;
-    const kinds = [
-      files < left.length && 'photos',
-      files > 0 && 'files',
-    ].filter(Boolean);
-    const message = kinds.length
-      ? `Section deleted, ${kinds.join(' and ')} still on the canvas`
-      : 'Section deleted';
-    step({ icon: 'trash', message }, () => store.deleteNotes(leafId, ids));
+    step(
+      { icon: 'trash', message: 'Section deleted' },
+      () => void deleteNotesWithBlobs(store, leafId, ids)
+    );
     setSelection(null);
   };
   // The text of these notes, or the photo if that is all there is: the
@@ -282,17 +288,6 @@ export function OpenLeaf({
     [store, leafId, step]
   );
 
-  const hidePhoto = useCallback(
-    (id: string) => {
-      step(
-        { icon: 'check', message: 'Removed from notes, still on the canvas' },
-        () => store.hideFromNotes(leafId, id)
-      );
-      setSelection(null);
-    },
-    [store, leafId, step]
-  );
-
   useCopyCard(
     useCallback(
       () => (selectedId && store.getItem(leafId, selectedId)) || null,
@@ -312,6 +307,13 @@ export function OpenLeaf({
       spotlightNote(id);
     },
     [onView, spotlightNote]
+  );
+  const openSection = useCallback(
+    (id: string) => {
+      onView('notes');
+      setSpotlight({ id, at: Date.now(), section: true });
+    },
+    [onView]
   );
   const showInNotes = useCallback(
     (id: string) => {
@@ -368,7 +370,6 @@ export function OpenLeaf({
             onDeleteSection={deleteSection}
             onShowPhoto={openPhoto}
             photosOnCanvas={showCanvas}
-            onHidePhoto={hidePhoto}
             spotlight={spotlight}
           />
         </View>
@@ -393,6 +394,15 @@ export function OpenLeaf({
             autoFit={autoFit}
             onSpotlight={spotlightNote}
             onReadOn={readOn}
+            onOpenSection={openSection}
+            tidying={tidying}
+            onTidy={({ everything }) => {
+              const message = everything ? 'Everything tidied' : 'Tidied';
+              step({ icon: 'check', message }, () =>
+                store.tidy(leafId, everything)
+              );
+              onTidied();
+            }}
           />
           {cameFrom && !showNotes && <BackToNotes onPress={goBack} />}
         </View>

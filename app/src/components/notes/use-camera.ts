@@ -27,9 +27,7 @@ import type { Camera, Point } from '@/notes/canvas-math';
 import type { SharedValue } from 'react-native-reanimated';
 
 const GLIDE_MS = 140;
-/** Auto-fit easing toward a new frame as cards come and go. */
-const FIT_MS = 260;
-/** Gliding onto a double-clicked card. */
+/** Gliding onto a double-clicked card, or to all of them. */
 const FLY_MS = 320;
 /** Focused landing: slight underdamp (ζ≈0.9) — carry past, come back. */
 const FOCUS_SPRING = { mass: 1, damping: 24, stiffness: 180 };
@@ -59,12 +57,6 @@ export type CameraApi = {
   stopPan: () => void;
   /** Cancel every camera animation. */
   stopAll: () => void;
-  /**
-   * Move to a camera (auto-fit): its translation at once — in auto-fit it
-   * only changes when the viewport does — and its zoom eased, anchored on
-   * that translation so the centre slot holds still.
-   */
-  fitTo: (target: Camera, animate: boolean) => void;
   /**
    * Glide to any camera, pan and zoom together. Rides the zoom anchoring:
    * it picks the one screen point that, zoomed about, lands exactly on
@@ -203,19 +195,6 @@ export function useCamera(
         cancelAnimation(ty);
         cancelAnimation(zoom);
         glideTarget = null;
-      },
-      fitTo: (target, animate) => {
-        cancelAnimation(tx);
-        cancelAnimation(ty);
-        cancelAnimation(zoom);
-        glideTarget = null;
-        tx.value = target.x;
-        ty.value = target.y;
-        anchorX.value = target.x;
-        anchorY.value = target.y;
-        zoom.value = animate
-          ? withTiming(target.zoom, { duration: FIT_MS, easing: easeOut })
-          : target.zoom;
       },
       flyTo: (target) => {
         cancelAnimation(tx);

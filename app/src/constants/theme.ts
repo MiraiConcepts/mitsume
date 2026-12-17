@@ -23,9 +23,8 @@ export const theme = {
   backgroundSelected: '#35343F',
   /** Hairlines: dividers, and the edge of a card or a photo. */
   border: '#373641',
-  /** The canvas's squared paper, where every fourth line is the stronger one. */
-  grid: '#25242C',
-  gridStrong: '#2E2D37',
+  /** The canvas's dots, where no section lights them. */
+  dot: '#43414E',
   textSecondary: '#A8ABB3',
   /** Tappable text: Firefox's brand blue, lightened to be legible. */
   link: '#5B9DFF',

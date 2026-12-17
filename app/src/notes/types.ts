@@ -24,6 +24,8 @@ type Placed = {
    * sectionStarts in the store).
    */
   section?: boolean;
+  /** You dragged or resized it: Tidy leaves the cards of its section be. */
+  placed?: boolean;
 };
 
 /**
@@ -49,7 +51,10 @@ export type ImageItem = Placed & {
    * so whatever holds for a photo's bytes and place holds for it too.
    */
   name?: string;
-  /** Taken out of the notes; it is only on the canvas. */
+  /**
+   * Taken out of the notes; it is only on the canvas. From when deleting a
+   * photo there left its card: now that goes too.
+   */
   hidden?: boolean;
 };
 

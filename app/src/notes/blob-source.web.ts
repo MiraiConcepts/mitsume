@@ -5,11 +5,19 @@ import { getBlob, putBlob } from './blob-cache.web';
 /**
  * Read path for rendering: local cache first, then the blob server (the
  * response is written back so the image works offline afterwards). Object
- * URLs are refcounted per hash — items pasted twice share one URL, and the
- * URL is revoked when the last canvas item using it unmounts.
+ * URLs are refcounted per hash — items pasted twice share one URL. One that
+ * nothing shows any more is kept, so going back to a leaf has its photos there
+ * at once, until there are more than MOST_UNUSED of those.
  */
 
+const MOST_UNUSED = 300;
+
+/** The ones let go of longest ago come first. */
 const urls = new Map<string, { url: string; refs: number }>();
+
+/** A blob's URL if it has one already. */
+export const readyBlobUrl = (hash: string): string | null =>
+  urls.get(hash)?.url ?? null;
 
 /** A blob's bytes, cached or from the server; null when neither has it. */
 export async function readBlob(hash: string): Promise<Blob | null> {
@@ -47,8 +55,12 @@ export function releaseBlobUrl(hash: string): void {
   const entry = urls.get(hash);
   if (!entry) return;
   entry.refs -= 1;
-  if (entry.refs <= 0) {
-    URL.revokeObjectURL(entry.url);
-    urls.delete(hash);
+  if (entry.refs > 0) return;
+  urls.delete(hash);
+  urls.set(hash, entry);
+  const unused = [...urls].filter(([, { refs }]) => refs <= 0);
+  for (const [old, { url }] of unused.slice(0, -MOST_UNUSED)) {
+    URL.revokeObjectURL(url);
+    urls.delete(old);
   }
 }

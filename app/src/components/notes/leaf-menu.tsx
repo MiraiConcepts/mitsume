@@ -5,6 +5,8 @@ import {
   ChangeIconIcon,
   MoveDownIcon,
   MoveUpIcon,
+  TidyAllIcon,
+  TidyIcon,
   TrashIcon,
 } from '@/components/icons';
 import { Tap } from '@/components/tap';
@@ -22,7 +24,8 @@ export type LeafContents = { notes: number; photos: number; files: number };
 
 /**
  * What you can do to a leaf, in a RailPopover beside it: change its icon,
- * move it, or delete it, which asks first in the same spot as it can't be
+ * move it, tidy its canvas (all of it, or leaving be what you arranged
+ * yourself), or delete it, which asks first in the same spot as it can't be
  * undone. The last leaf can't be deleted.
  */
 export function LeafMenu({
@@ -33,6 +36,7 @@ export function LeafMenu({
   contents,
   onIcon,
   onMove,
+  onTidy,
   onDelete,
   onClose,
 }: {
@@ -43,6 +47,7 @@ export function LeafMenu({
   contents: () => LeafContents;
   onIcon: (icon: LeafIconName) => void;
   onMove: (toIndex: number) => void;
+  onTidy: (everything: boolean) => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -93,6 +98,8 @@ export function LeafMenu({
       <ThemedText style={danger && styles.dangerText}>{label}</ThemedText>
     </Tap>
   );
+  const { notes, photos, files } = contents();
+  const off = notes + photos + files < 2;
   return (
     <View style={styles.menu}>
       {row('Change icon', ChangeIconIcon, () => setStep('icon'))}
@@ -102,6 +109,9 @@ export function LeafMenu({
       {row('Move down', MoveDownIcon, () => onMove(index + 1), {
         off: index === count - 1,
       })}
+      <View style={[styles.line, { backgroundColor: theme.border }]} />
+      {row('Tidy', TidyIcon, () => onTidy(false), { off })}
+      {row('Tidy everything', TidyAllIcon, () => onTidy(true), { off })}
       <View style={[styles.line, { backgroundColor: theme.border }]} />
       {row('Delete leaf', TrashIcon, () => setStep('delete'), {
         off: count === 1,

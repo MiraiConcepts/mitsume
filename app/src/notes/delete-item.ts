@@ -26,6 +26,15 @@ export async function deleteItemWithBlobs(
     await dropUnreferencedBlobs(store, [item.displayHash, item.originalHash]);
 }
 
+/** Delete these notes, with their cards and the bytes of their images. */
+export async function deleteNotesWithBlobs(
+  store: NotesStore,
+  leafId: string,
+  ids: readonly string[]
+): Promise<void> {
+  await dropUnreferencedBlobs(store, store.deleteNotes(leafId, ids));
+}
+
 /** Delete every card of a leaf, and the bytes of its images. */
 export async function deleteCardsWithBlobs(
   store: NotesStore,

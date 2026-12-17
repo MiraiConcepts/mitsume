@@ -15,7 +15,7 @@ import {
   Spacing,
   theme,
 } from '@/constants/theme';
-import { GRID, tallest, textCardSize } from '@/notes/canvas-math';
+import { tallest, textCardSize } from '@/notes/canvas-math';
 import { soleLink, videoOf } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
 import { showBoxes } from '@/notes/text-edit';
@@ -218,18 +218,12 @@ function ImageCard({ hash }: { hash: string }) {
 const FONT_SIZE = 25;
 const LINE_HEIGHT = 1.4;
 const TASK_SIZE = 26;
-const CARD_PADDING = Spacing.two + Spacing.one;
-const CARD_BORDER = StyleSheet.hairlineWidth;
+/** None at the sides: it lines up with the photos of its section. */
+const CARD_PADDING = Spacing.one;
 
-/**
- * The height a text card needs for text `textHeight` tall: never less than
- * `least`, and on the grid when taller.
- */
+/** The height a text card needs for text `textHeight` tall, and at `least`. */
 const fitHeight = (least: number, textHeight: number): number =>
-  Math.max(
-    least,
-    Math.ceil((textHeight + 2 * (CARD_PADDING + CARD_BORDER)) / GRID) * GRID
-  );
+  Math.max(least, Math.round(textHeight) + 2 * CARD_PADDING);
 
 /**
  * A text chunk's card: its note formatted as Markdown, all of it (or, when
@@ -269,8 +263,8 @@ function TextCard({
   // How many lines of it are only in the notes.
   const [beyond, setBeyond] = useState(0);
   const measure = (e: { nativeEvent: { layout: { height: number } } }) => {
-    // Square at least; a video's card keeps its shape while you edit the link.
-    const least = video ? videoSize(width).h : width;
+    // A video's card keeps its shape while you edit the link.
+    const least = video ? videoSize(width).h : 0;
     const needed = fitHeight(least, e.nativeEvent.layout.height);
     // All of it while you write in it, as you can't scroll there.
     const size =
@@ -286,11 +280,7 @@ function TextCard({
   return (
     <ThemedView
       type="backgroundElement"
-      style={[
-        styles.textCard,
-        !editing && link && styles.linkCard,
-        { borderColor: theme.border },
-      ]}
+      style={[styles.textCard, !editing && link && styles.linkCard]}
     >
       {editing ? (
         <>
@@ -336,7 +326,7 @@ function TextCard({
           style={[
             styles.words,
             beyond > 0 && {
-              maxHeight: height - CARD_PADDING - CARD_BORDER - CARD_END,
+              maxHeight: height - CARD_PADDING - CARD_END,
             },
           ]}
         >
@@ -436,7 +426,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     overflow: 'hidden',
-    // A see-through picture is on a card, not on the canvas's lines.
+    // A see-through picture is on a card, not on the canvas's dots.
     backgroundColor: theme.backgroundElement,
     borderRadius: Spacing.one,
     pointerEvents: 'none',
@@ -444,7 +434,7 @@ const styles = StyleSheet.create({
   imageEdge: {
     ...StyleSheet.absoluteFill,
     borderRadius: Spacing.one,
-    borderWidth: CARD_BORDER,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   image: {
     width: '100%',
@@ -458,8 +448,7 @@ const styles = StyleSheet.create({
     height: '100%',
     overflow: 'hidden',
     borderRadius: Spacing.one,
-    borderWidth: CARD_BORDER,
-    padding: CARD_PADDING,
+    paddingVertical: CARD_PADDING,
     // Children take taps (task boxes, the editor) but dragging a card never
     // starts a text selection.
     pointerEvents: 'box-none',
@@ -470,8 +459,7 @@ const styles = StyleSheet.create({
     pointerEvents: 'box-none',
   },
   linkCard: {
-    padding: 0,
-    borderWidth: 0,
+    paddingVertical: 0,
   },
   text: {
     fontFamily: FontFamily,
@@ -480,16 +468,16 @@ const styles = StyleSheet.create({
   },
   hidden: {
     position: 'absolute',
-    left: CARD_PADDING,
-    right: CARD_PADDING,
+    left: 0,
+    right: 0,
     top: CARD_PADDING,
     opacity: 0,
     pointerEvents: 'none',
   },
   editor: {
     position: 'absolute',
-    left: CARD_PADDING,
-    right: CARD_PADDING,
+    left: 0,
+    right: 0,
     top: CARD_PADDING,
     bottom: CARD_PADDING,
   },
