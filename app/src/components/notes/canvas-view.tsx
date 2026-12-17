@@ -1,16 +1,20 @@
-/* eslint-disable react-hooks/refs --
+/*
  * RNGH requires gesture objects (and therefore the callbacks inside them) to
- * stay REFERENTIALLY STABLE while a gesture runs — a recreated gesture
- * detaches the active handler mid-drag. The documented pattern is stable
- * callbacks reading current values through a ref; those reads happen in
- * event context, not render, which the react-hooks/refs rule can't see
- * through the closures. Disabled file-wide with that understanding.
+ * stay REFERENTIALLY STABLE while a gesture runs: a recreated gesture detaches
+ * the active handler mid-drag. Hence stable callbacks that read what is current
+ * through a ref, as they run on events and not in render.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
-  Easing,
   cancelAnimation,
   runOnJS,
   useSharedValue,
@@ -20,7 +24,7 @@ import {
 import { TrashIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { Spacing, theme } from '@/constants/theme';
 import {
   FOCUS_ZOOM_MAX,
   HOME_ZOOM,
@@ -32,17 +36,18 @@ import {
   resizeRect,
   resizeRectFree,
   snap,
+  tallest,
 } from '@/notes/canvas-math';
 import { toggleTask } from '@/notes/markdown';
-import { isTextItem } from '@/notes/types';
+import { isFileItem, isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
-import { loadPinned, savePinned } from '@/notes/viewport-memory';
-import { useTheme } from '@/hooks/use-theme';
+import { loadCamera, loadPinned, savePinned } from '@/notes/viewport-memory';
+import { easeOut } from '@/utils/ease-out';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CanvasItem } from './canvas-item';
-import { DotGrid } from './dot-grid';
 import { GhostRect } from './ghost-rect';
+import { GraphPaper } from './graph-paper';
 import { HighlightRing } from './highlight-ring';
 import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
@@ -51,10 +56,11 @@ import { usePhotoSpot } from './use-photo-spot';
 import { useWheel } from './use-wheel';
 import { ZoomControl } from './zoom-control';
 
-import type { Corner, Rect, Size } from '@/notes/canvas-math';
+import type { Camera, Corner, Rect, Size } from '@/notes/canvas-math';
 import type { NotesStore } from '@/notes/store';
 import type { CanvasItem as CanvasItemData, CanvasItems } from '@/notes/types';
 import type { PlacePhotos } from './use-paste';
+import type { ComponentProps } from 'react';
 import type * as Y from 'yjs';
 
 const WHEEL_ZOOM_SENSITIVITY = 0.002;
@@ -68,18 +74,86 @@ const WHEEL_UNIT: Record<number, number> = { 0: 1, 1: 16 };
 const ZOOM_STEP = 1.25;
 /** How wide, in screen px, the camera makes a video that starts playing. */
 const VIDEO_WIDTH = 720;
+/** Frames in a row with no card resized, for the canvas to be as it stays. */
+const CALM_FRAMES = 3;
+/** It is shown after this many whatever happens. */
+const MOST_FRAMES = 20;
 /** How long revealed photos stay ringed. */
 const HIGHLIGHT_MS = 1600;
 /** Distinguishes a drag from a click so taps can reach items/deselection. */
 const PAN_MIN_DISTANCE = 4;
 /** Release → snapped-grid ease. */
-const SETTLE = { duration: 120, easing: Easing.out(Easing.cubic) };
+const SETTLE = { duration: 120, easing: easeOut };
 
 /**
  * Photos to point out: `go` takes you to them; otherwise the camera stays
  * where it is unless they are out of view.
  */
 export type Reveal = { ids: string[]; go: boolean };
+
+/** How much of the canvas a photo you go to takes up, at most. */
+const PHOTO_SHARE = 0.6;
+
+/**
+ * How far to zoom in on a card: a photo to a good part of the canvas, but only
+ * as far as it has detail to show.
+ */
+const closest = (item: CanvasItemData, viewport: Size): number =>
+  isTextItem(item) || isFileItem(item)
+    ? FOCUS_ZOOM_MAX
+    : Math.max(
+        FOCUS_ZOOM_MAX,
+        Math.min(
+          item.displayW / item.w,
+          (viewport.w * PHOTO_SHARE) / item.w,
+          (viewport.h * PHOTO_SHARE) / item.h
+        )
+      );
+
+/** The camera on revealed photos, as close as `most` at most. */
+const revealCamera = (
+  { ids, go }: Reveal,
+  items: CanvasItems,
+  viewport: Size,
+  now: Camera,
+  fits: boolean
+): {
+  camera: Camera;
+  focus: { rect: Rect; most: (size: Size) => number };
+} | null => {
+  const shown = ids.map((id) => items[id]).filter(Boolean);
+  const rect = boundsOf(shown);
+  // The auto-fit brings them into view by itself.
+  if (!rect || !(go || (!fits && !inView(now, viewport, rect)))) return null;
+  const most = (size: Size) =>
+    Math.max(...shown.map((item) => closest(item, size)));
+  return {
+    camera: focusCamera(viewport, rect, go ? most(viewport) : now.zoom),
+    focus: { rect, most },
+  };
+};
+
+/**
+ * Where the camera is when the canvas opens, known before anything is drawn:
+ * put right afterwards, the cards would be seen to jump.
+ */
+function openingCamera(
+  canvasId: string,
+  viewport: Size,
+  items: CanvasItems,
+  autoFit: boolean,
+  reveal: Reveal | null
+): Camera {
+  const home = { x: viewport.w / 2, y: viewport.h / 2, zoom: HOME_ZOOM };
+  const pinned = loadPinned(canvasId);
+  const camera = !autoFit
+    ? home
+    : (pinned && loadCamera(canvasId)) ||
+      fitCamera(viewport, Object.values(items));
+  if (!reveal) return camera;
+  const fits = autoFit && !pinned;
+  return revealCamera(reveal, items, viewport, camera, fits)?.camera ?? camera;
+}
 
 /** An in-flight item drag/resize (ephemeral — committed to Yjs on drop). */
 type Interaction =
@@ -106,6 +180,39 @@ function commitRect(item: CanvasItemData, g: Interaction): Rect {
   return resizeRect(item, g.corner, g.dx);
 }
 
+/** The canvas, once it is known how large it is: see openingCamera. */
+export function CanvasView(
+  props: Omit<ComponentProps<typeof Canvas>, 'viewport'>
+) {
+  const [viewport, setViewport] = useState<Size | null>(null);
+  const ref = useRef<View>(null);
+  const measured = (w: number, h: number) => {
+    if (w <= 0 || h <= 0) return;
+    // The two ways of measuring can differ by a fraction.
+    setViewport((was) =>
+      was && Math.abs(was.w - w) < 1 && Math.abs(was.h - h) < 1 ? was : { w, h }
+    );
+  };
+  // Before the first frame; onLayout would hear it only after.
+  useLayoutEffect(() => {
+    // A DOM element on web, and on Android much like one.
+    const el = ref.current as unknown as HTMLElement | null;
+    const box = el?.getBoundingClientRect?.();
+    if (box) measured(box.width, box.height);
+  }, []);
+  return (
+    <View
+      ref={ref}
+      style={styles.root}
+      onLayout={({ nativeEvent: { layout } }) =>
+        measured(layout.width, layout.height)
+      }
+    >
+      {viewport && <Canvas {...props} viewport={viewport} />}
+    </View>
+  );
+}
+
 /**
  * The infinite pan/zoom surface. Camera lives on reanimated shared values
  * (use-camera: withDecay fling with content-aware spring landings, withTiming
@@ -117,7 +224,8 @@ function commitRect(item: CanvasItemData, g: Interaction): Rect {
  * landing spot as a ghost, and ease into the committed grid rect on release.
  * Mounted afresh per canvas (see OpenLeaf's key).
  */
-export function CanvasView({
+function Canvas({
+  viewport,
   canvasId,
   store,
   undoManager,
@@ -131,7 +239,10 @@ export function CanvasView({
   onShowInNotes,
   autoFit = true,
   onSpotlight,
+  onReadOn,
 }: {
+  /** Its size on screen. */
+  viewport: Size;
   canvasId: string;
   store: NotesStore;
   /** Scoped to this canvas; the same one for as long as it's mounted. */
@@ -152,6 +263,8 @@ export function CanvasView({
   onShowInNotes: (id: string) => void;
   /** A card was double-clicked: show its note in the notes too. */
   onSpotlight?: (id: string) => void;
+  /** A card too long for the canvas: to the rest of it, in the notes. */
+  onReadOn: (id: string) => void;
   /**
    * Keep every card in view until the camera is moved. Off on a phone,
    * where fitting shrinks cards past reading: it opens at 100% on the
@@ -159,12 +272,9 @@ export function CanvasView({
    */
   autoFit?: boolean;
 }) {
-  const theme = useTheme();
-  const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId);
   // Until you move the camera yourself it keeps every card in view (see the
   // auto-fit effect); moving it pins it, and Fit lets go again.
   const [pinned, setPinnedState] = useState(() => loadPinned(canvasId));
-  const [viewport, setViewport] = useState<Size>({ w: 0, h: 0 });
   const [panning, setPanning] = useState(false);
   // The text card being edited on the canvas (double-click; blur or Esc ends).
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -185,6 +295,10 @@ export function CanvasView({
       ),
     [allItems, editingId]
   );
+  const [opening] = useState(() =>
+    openingCamera(canvasId, viewport, items, autoFit, reveal)
+  );
+  const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId, opening);
 
   // The one in-flight settle animation (single interacting item at a time).
   const settle = {
@@ -199,6 +313,11 @@ export function CanvasView({
   // selectedId/interaction are also written SYNCHRONOUSLY by the handlers so
   // a begin→change sequence within one frame never reads stale values.
   const live = useRef({ items, selectedId, interaction, viewport, pinned });
+  // What the camera was last brought to, until you move it yourself.
+  const focused = useRef<{
+    rect: Rect;
+    most: (viewport: Size) => number;
+  } | null>(null);
   useEffect(() => {
     live.current.items = items;
     live.current.viewport = viewport;
@@ -245,7 +364,10 @@ export function CanvasView({
     };
     return {
       /** You moved the camera: stop fitting the cards. */
-      pin: () => setPinned(true),
+      pin: () => {
+        focused.current = null;
+        setPinned(true);
+      },
       unpin: () => setPinned(false),
       select: (id: string | null) => {
         setSelected(id);
@@ -399,47 +521,43 @@ export function CanvasView({
   });
 
   // Auto-fit: while unpinned, every card added, moved or removed (and every
-  // viewport resize) reframes the canvas — at once on open, eased after.
+  // viewport resize) reframes the canvas. It opens that way already.
   const fitted = useRef(false);
   useEffect(() => {
-    if (viewport.w <= 0 || viewport.h <= 0) return;
-    if (!autoFit) {
-      if (!fitted.current)
-        api.fitTo(
-          { x: viewport.w / 2, y: viewport.h / 2, zoom: HOME_ZOOM },
-          false
-        );
-      fitted.current = true;
-      return;
-    }
-    if (pinned) return;
-    api.fitTo(fitCamera(viewport, Object.values(items)), fitted.current);
+    const first = !fitted.current;
     fitted.current = true;
+    if (first || !autoFit || pinned) return;
+    api.fitTo(fitCamera(viewport, Object.values(items)), true);
   }, [autoFit, pinned, viewport, items, api]);
+  // Where it doesn't fit itself, a canvas that changes size (the keyboard goes,
+  // or the screen is turned) keeps what you were looking at in the middle.
+  const sized = useRef<Size | null>(null);
+  useEffect(() => {
+    const was = sized.current;
+    sized.current = viewport;
+    if (!was || (was.w === viewport.w && was.h === viewport.h)) return;
+    if (focused.current) {
+      const { rect, most } = focused.current;
+      api.flyTo(focusCamera(viewport, rect, most(viewport)));
+    } else if (!autoFit)
+      api.panBy((viewport.w - was.w) / 2, (viewport.h - was.h) / 2);
+  }, [viewport, autoFit, api]);
   // Points out photos, once they and the canvas are there to be seen.
   const opened = useRef(false);
   const seen = useRef<Reveal | null>(null);
   useEffect(() => {
-    if (viewport.w <= 0 || viewport.h <= 0) return;
-    const opening = !opened.current;
+    const first = !opened.current;
     opened.current = true;
     if (!reveal || seen.current === reveal) return;
-    const frame = boundsOf(reveal.ids.map((id) => items[id]).filter(Boolean));
-    if (!frame) return;
+    if (!reveal.ids.some((id) => items[id])) return;
     seen.current = reveal;
-    const now = api.snapshot();
-    // The auto-fit brings them into view by itself.
     const fits = autoFit && !live.current.pinned;
-    if (reveal.go || (!fits && !inView(now, viewport, frame))) {
-      handlers.pin();
-      const camera = focusCamera(
-        viewport,
-        frame,
-        reveal.go ? FOCUS_ZOOM_MAX : now.zoom
-      );
-      if (opening) api.fitTo(camera, false);
-      else api.flyTo(camera);
-    }
+    const to = revealCamera(reveal, items, viewport, api.snapshot(), fits);
+    if (!to) return;
+    handlers.pin();
+    // It opened there.
+    if (!first) api.flyTo(to.camera);
+    if (reveal.go) focused.current = to.focus;
   }, [reveal, items, viewport, autoFit, api, handlers]);
   useEffect(() => {
     if (!reveal) return;
@@ -447,8 +565,10 @@ export function CanvasView({
     return () => clearTimeout(timer);
   }, [reveal, onRevealed]);
 
-  const fitOnce = () =>
+  const fitOnce = () => {
+    focused.current = null;
     api.fitTo(fitCamera(viewport, Object.values(items)), true);
+  };
 
   // Double-click: glide the card front and centre, show its note in the
   // notes, and (a text card) start editing it right there.
@@ -459,9 +579,13 @@ export function CanvasView({
       const item = live.current.items[id];
       if (!item) return;
       handlers.pin();
-      api.flyTo(focusCamera(live.current.viewport, item));
+      const { viewport: size } = live.current;
+      const most = (next: Size) => closest(item, next);
+      api.flyTo(focusCamera(size, item, most(size)));
+      focused.current = { rect: item, most };
       handlers.select(id);
-      if (isTextItem(item)) setEditingId(id);
+      // One that is cut short is written in where all of it is.
+      if (isTextItem(item) && item.h < tallest(item.w)) setEditingId(id);
       spotlight.current?.(id);
     },
     [api, handlers]
@@ -472,7 +596,9 @@ export function CanvasView({
       const item = live.current.items[id];
       if (!item) return;
       handlers.pin();
-      api.flyTo(focusCamera(live.current.viewport, item, VIDEO_WIDTH / item.w));
+      const most = () => VIDEO_WIDTH / item.w;
+      api.flyTo(focusCamera(live.current.viewport, item, most()));
+      focused.current = { rect: item, most };
       handlers.select(id);
     },
     [api, handlers]
@@ -512,13 +638,31 @@ export function CanvasView({
     [store, canvasId]
   );
 
+  const resized = useRef(0);
   const fitHeight = useCallback(
-    (id: string, h: number, w?: number) =>
-      w === undefined
-        ? store.setCardHeight(canvasId, id, h)
-        : store.setCardSize(canvasId, id, { w, h }),
+    (id: string, h: number, w?: number) => {
+      resized.current += 1;
+      if (w === undefined) store.setCardHeight(canvasId, id, h);
+      else store.setCardSize(canvasId, id, { w, h });
+    },
     [store, canvasId]
   );
+  // What you wrote with the canvas closed is only measured here, and can move
+  // other cards: they are kept out of sight for the moment that takes.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    let frames = 0;
+    let calm = 0;
+    let before = resized.current;
+    let next = requestAnimationFrame(function look() {
+      calm = resized.current === before ? calm + 1 : 0;
+      before = resized.current;
+      frames += 1;
+      if (calm >= CALM_FRAMES || frames >= MOST_FRAMES) setSettled(true);
+      else next = requestAnimationFrame(look);
+    });
+    return () => cancelAnimationFrame(next);
+  }, []);
 
   const viewportCenter = () => ({ x: viewport.w / 2, y: viewport.h / 2 });
   const zoomStep = (direction: 1 | -1) => {
@@ -546,14 +690,14 @@ export function CanvasView({
       <View
         ref={viewportRef}
         style={[styles.viewport, webCursor(panning ? 'grabbing' : 'grab')]}
-        onLayout={(e) =>
-          setViewport({
-            w: e.nativeEvent.layout.width,
-            h: e.nativeEvent.layout.height,
-          })
-        }
       >
-        <DotGrid tx={tx} ty={ty} zoom={zoom} />
+        <GraphPaper
+          size={viewport}
+          start={opening}
+          tx={tx}
+          ty={ty}
+          zoom={zoom}
+        />
         <GestureDetector gesture={backgroundGesture}>
           <View style={styles.surface} collapsable={false} />
         </GestureDetector>
@@ -561,6 +705,7 @@ export function CanvasView({
           <CanvasItem
             key={item.id}
             item={item}
+            hidden={!settled}
             rect={
               item.id === selectedId
                 ? freeRect(item, interaction)
@@ -588,20 +733,22 @@ export function CanvasView({
             onEditEnd={endEdit}
             onToggle={toggleItem}
             onPlay={playItem}
+            onReadOn={onReadOn}
           />
         ))}
-        {(allSelected ? Object.keys(items) : reveal?.ids)?.map((id) =>
-          // The selection already has a border of its own.
-          items[id] && id !== selectedId ? (
-            <HighlightRing
-              key={id}
-              rect={items[id]}
-              tx={tx}
-              ty={ty}
-              zoom={zoom}
-            />
-          ) : null
-        )}
+        {settled &&
+          (allSelected ? Object.keys(items) : reveal?.ids)?.map((id) =>
+            // The selection already has a border of its own.
+            items[id] && id !== selectedId ? (
+              <HighlightRing
+                key={id}
+                rect={items[id]}
+                tx={tx}
+                ty={ty}
+                zoom={zoom}
+              />
+            ) : null
+          )}
         {ghost && (
           <GhostRect
             rect={ghost}
@@ -611,7 +758,7 @@ export function CanvasView({
             color={theme.textSecondary}
           />
         )}
-        {chromeRect && (
+        {settled && chromeRect && (
           <SelectionChrome
             rect={chromeRect}
             settling={selectedId !== null && selectedId === settlingId}

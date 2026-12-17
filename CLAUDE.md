@@ -13,8 +13,11 @@ card deletes its chunk. The notes are one section until a
 break; a section's photos share one masonry gallery, and taking a photo out of
 the notes keeps its card. Moving a card never changes the notes order (a
 separate per-leaf root array, `chunks:<leafId>`). The rail on the far left
-switches, adds (+, icon picker), reorders (mouse drag, web only) and deletes
-(right-click / Android long-press, confirmed, never the last one) leaves. In
+switches, adds (+, icons beside it) and reorders (mouse drag, web only)
+leaves; pressing the open one, or right-click / Android long-press on any,
+opens its menu: change icon, move, delete (asks first, never the last one). A
+leaf always opens on its notes. The gear at the rail's foot opens the settings
+(`app/src/settings/`), kept per device, not synced. In
 code the canvas half keeps `canvas`/`item` names; the doc's root map is still
 `'canvases'` for data compatibility.
 
@@ -71,7 +74,7 @@ helper scripts.
 
 - Releases are SYMMETRIC: pushes to `main` only run CI checks; a `v*` tag
   builds the web image, the two backend images, AND the unsigned APK from the
-  same commit — every surface ships the same version (see the in-app badge).
+  same commit — every surface ships the same version (see the version in the settings).
 - Cut: bump `expo.version` + `android.versionCode` in `app/app.json` → push →
   `git tag vX.Y.Z && git push origin main vX.Y.Z` → green → sign + publish with
   `tooling/android-builder/sign-release.sh` → Obtainium + Watchtower deliver.

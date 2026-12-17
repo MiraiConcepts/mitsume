@@ -3,16 +3,15 @@ import { StyleSheet } from 'react-native';
 import { CopyIcon, TrashIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
-import { CAN_COPY } from '@/utils/copy-text';
+import { Spacing, theme } from '@/constants/theme';
 
 const ICON = 16;
 export const TOOLS_HEIGHT = 24;
 
 /**
  * Copy and delete for a section of the notes, at its top right while the
- * pointer is over it, or (on Android, which has none) you write in it. The caller places it clear of what's in the section.
+ * pointer is over it, or (on Android, which has none) you write in it. The
+ * caller places it clear of what's in the section.
  */
 export function SectionTools({
   top,
@@ -30,11 +29,9 @@ export function SectionTools({
   onCopy: () => void;
   onDelete: () => void;
 }) {
-  const { textSecondary, border } = useTheme();
+  const { textSecondary, border } = theme;
   const tools = [
-    ...(CAN_COPY
-      ? [{ label: 'Copy section', Icon: CopyIcon, onPress: onCopy }]
-      : []),
+    { label: 'Copy section', Icon: CopyIcon, onPress: onCopy },
     { label: 'Delete section', Icon: TrashIcon, onPress: onDelete },
   ];
   return (

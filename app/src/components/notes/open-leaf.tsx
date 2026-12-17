@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 import {
   deleteCardsWithBlobs,
   deleteItemWithBlobs,
@@ -19,6 +18,7 @@ import { showToast } from '@/utils/toast';
 
 import { CanvasView } from './canvas-view';
 import { Notepad } from './notepad';
+import { PhotoViewer } from './photo-viewer';
 import { useCopyCard } from './use-copy-card';
 import { NOTES_ID, useSelectAll } from './use-select-all';
 import { usePhotoSpot } from './use-photo-spot';
@@ -31,7 +31,7 @@ import type { Half } from './use-select-all';
 import type { Toast } from '@/utils/toast';
 
 import type { NotesStore } from '@/notes/store';
-import type { IngestedImage } from '@/notes/types';
+import type { ImageItem, IngestedImage } from '@/notes/types';
 import type * as Y from 'yjs';
 
 /**
@@ -65,7 +65,6 @@ export function OpenLeaf({
   /** Where only one half shows: switch to this one. */
   onView: (view: 'notes' | 'canvas') => void;
 }) {
-  const theme = useTheme();
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectedId = selection?.id ?? null;
   // Every card, or a section of the notes (its chunks), instead of one card.
@@ -209,6 +208,11 @@ export function OpenLeaf({
       () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
     );
   };
+  const copyPhoto = (photo: ImageItem) =>
+    void copyImage(photo).then(
+      () => showToast({ icon: 'check', message: 'Image copied' }),
+      () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
+    );
   useSelectAll({
     all: all?.half ?? null,
     current: () =>
@@ -302,6 +306,13 @@ export function OpenLeaf({
     (id: string) => setSpotlight({ id, at: Date.now() }),
     []
   );
+  const readOn = useCallback(
+    (id: string) => {
+      onView('notes');
+      spotlightNote(id);
+    },
+    [onView, spotlightNote]
+  );
   const showInNotes = useCallback(
     (id: string) => {
       undoManager.stopCapturing();
@@ -314,7 +325,16 @@ export function OpenLeaf({
     [store, leafId, undoManager, showNotes, spotlightNote]
   );
 
-  // The photo that brought you to the canvas, where only one half shows.
+  // The photo shown over the whole screen, where only one half shows.
+  const [viewing, setViewing] = useState<string | null>(null);
+  const closeViewer = useCallback(() => setViewing(null), []);
+  const openPhoto = (id: string) => {
+    if (showCanvas) return showOnCanvas(id);
+    Keyboard.dismiss();
+    setViewing(id);
+  };
+
+  // The one that brought you from there to the canvas.
   const [cameFrom, setCameFrom] = useState<string | null>(null);
   const showOnCanvas = (id: string) => {
     setReveal({ ids: [id], go: true });
@@ -346,7 +366,8 @@ export function OpenLeaf({
             onAddLink={addLink}
             onCopySection={copySection}
             onDeleteSection={deleteSection}
-            onShowPhoto={showOnCanvas}
+            onShowPhoto={openPhoto}
+            photosOnCanvas={showCanvas}
             onHidePhoto={hidePhoto}
             spotlight={spotlight}
           />
@@ -371,9 +392,24 @@ export function OpenLeaf({
             onShowInNotes={showInNotes}
             autoFit={autoFit}
             onSpotlight={spotlightNote}
+            onReadOn={readOn}
           />
           {cameFrom && !showNotes && <BackToNotes onPress={goBack} />}
         </View>
+      )}
+      {viewing && !showCanvas && (
+        <PhotoViewer
+          leafId={leafId}
+          store={store}
+          id={viewing}
+          onCanvas={(id) => {
+            closeViewer();
+            showOnCanvas(id);
+          }}
+          onCopy={copyPhoto}
+          onDelete={deleteCard}
+          onClose={closeViewer}
+        />
       )}
     </>
   );
@@ -390,7 +426,6 @@ function added(images: readonly IngestedImage[]): string {
 }
 
 function BackToNotes({ onPress }: { onPress: () => void }) {
-  const theme = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <ThemedView

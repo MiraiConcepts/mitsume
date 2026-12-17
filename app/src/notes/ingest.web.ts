@@ -1,5 +1,5 @@
 import { MOST_BYTES, TooBigError, fileFields } from './files';
-import { DISPLAY_WEBP_QUALITY, renditionPlan } from './ingest-plan';
+import { DISPLAY_WEBP_QUALITY, isAnimated, renditionPlan } from './ingest-plan';
 import { putBlob } from './blob-cache.web';
 import { drainUploads } from './uploader';
 
@@ -30,7 +30,8 @@ export async function ingestImage(file: Blob): Promise<IngestedImage> {
   let display = file;
   let displayW = width;
   let displayH = height;
-  const plan = renditionPlan(width, height, originalMime, file.size);
+  const animated = isAnimated(new Uint8Array(await file.arrayBuffer()));
+  const plan = renditionPlan(width, height, originalMime, file.size, animated);
   if (plan.reencode) {
     const canvas = new OffscreenCanvas(plan.w, plan.h);
     const ctx = canvas.getContext('2d');

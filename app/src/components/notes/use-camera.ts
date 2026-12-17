@@ -6,7 +6,6 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Easing,
   cancelAnimation,
   runOnJS,
   useAnimatedReaction,
@@ -21,11 +20,8 @@ import {
   projectDecay,
   zoomPercent as percentOf,
 } from '@/notes/canvas-math';
-import {
-  loadCamera,
-  saveCameraDebounced,
-  saveCameraNow,
-} from '@/notes/viewport-memory';
+import { saveCameraDebounced, saveCameraNow } from '@/notes/viewport-memory';
+import { easeOut } from '@/utils/ease-out';
 
 import type { Camera, Point } from '@/notes/canvas-math';
 import type { SharedValue } from 'react-native-reanimated';
@@ -35,7 +31,6 @@ const GLIDE_MS = 140;
 const FIT_MS = 260;
 /** Gliding onto a double-clicked card. */
 const FLY_MS = 320;
-const GLIDE_EASING = Easing.out(Easing.cubic);
 /** Focused landing: slight underdamp (ζ≈0.9) — carry past, come back. */
 const FOCUS_SPRING = { mass: 1, damping: 24, stiffness: 180 };
 /** Releases slower than this (px/s) keep plain decay. 0 = every release. */
@@ -92,16 +87,16 @@ export type CameraApi = {
  * frame — t = anchor − (anchor − t)·(z/zPrev) — which is zoomAtPoint's step
  * form. Persistence piggybacks on a reaction into the existing debounced save.
  */
-export function useCamera(canvasId: string): {
+export function useCamera(
+  canvasId: string,
+  initial: Camera
+): {
   tx: SharedValue<number>;
   ty: SharedValue<number>;
   zoom: SharedValue<number>;
   zoomPercent: number;
   api: CameraApi;
 } {
-  const [initial] = useState<Camera>(
-    () => loadCamera(canvasId) ?? { x: 0, y: 0, zoom: 1 }
-  );
   const tx = useSharedValue(initial.x);
   const ty = useSharedValue(initial.y);
   const zoom = useSharedValue(initial.zoom);
@@ -156,7 +151,7 @@ export function useCamera(canvasId: string): {
       glideTarget = clampZoom(target);
       zoom.value = withTiming(
         glideTarget,
-        { duration: GLIDE_MS, easing: GLIDE_EASING },
+        { duration: GLIDE_MS, easing: easeOut },
         (finished) => {
           if (finished) runOnJS(clearGlideTarget)();
         }
@@ -219,7 +214,7 @@ export function useCamera(canvasId: string): {
         anchorX.value = target.x;
         anchorY.value = target.y;
         zoom.value = animate
-          ? withTiming(target.zoom, { duration: FIT_MS, easing: GLIDE_EASING })
+          ? withTiming(target.zoom, { duration: FIT_MS, easing: easeOut })
           : target.zoom;
       },
       flyTo: (target) => {
@@ -227,7 +222,7 @@ export function useCamera(canvasId: string): {
         cancelAnimation(ty);
         cancelAnimation(zoom);
         glideTarget = null;
-        const timing = { duration: FLY_MS, easing: GLIDE_EASING };
+        const timing = { duration: FLY_MS, easing: easeOut };
         const r = target.zoom / zoom.value;
         if (Math.abs(r - 1) < 1e-3) {
           tx.value = withTiming(target.x, timing);

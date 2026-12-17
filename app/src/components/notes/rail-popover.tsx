@@ -1,0 +1,98 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ThemedView } from '@/components/themed-view';
+import { Spacing, theme } from '@/constants/theme';
+import { useDismiss } from '@/hooks/use-dismiss';
+
+import { RAIL } from './leaf-bar';
+
+import type { ReactNode } from 'react';
+
+/** Between it and the rail, and the least to the edges. */
+const GAP = Spacing.two;
+
+/** The most room there is for what a popover holds. */
+export type Room = { width: number; height: number };
+
+/**
+ * A card beside the button in the rail that opened it. A press anywhere else,
+ * Esc or Android's back closes it. It fills what it is put in, which starts
+ * at the window's top left.
+ */
+export function RailPopover({
+  at,
+  onClose,
+  children,
+}: {
+  /** How far down the button is. */
+  at: number;
+  onClose: () => void;
+  children: (room: Room) => ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const [area, setArea] = useState<Room | null>(null);
+  const [height, setHeight] = useState<number | null>(null);
+
+  useDismiss(onClose);
+
+  const left = RAIL + insets.left + GAP;
+  const highest = insets.top + GAP;
+  const border = 2 * StyleSheet.hairlineWidth;
+  return (
+    <View
+      style={styles.over}
+      onLayout={(e) => setArea(e.nativeEvent.layout)}
+      accessibilityViewIsModal
+      // The notes' own keys stay out of it.
+      aria-modal
+    >
+      <Pressable
+        accessibilityLabel="Close"
+        onPress={onClose}
+        focusable={false}
+        style={StyleSheet.absoluteFill}
+      />
+      {area && (
+        <ThemedView
+          type="backgroundElement"
+          onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+          style={[
+            styles.card,
+            {
+              borderColor: theme.border,
+              left,
+              // Level with the button, unless that is too far down.
+              top: Math.max(
+                highest,
+                Math.min(at, area.height - (height ?? 0) - GAP)
+              ),
+              // Its place depends on how tall it is.
+              opacity: height === null ? 0 : 1,
+            },
+          ]}
+        >
+          {children({
+            width: area.width - left - insets.right - GAP - border,
+            height: area.height - highest - GAP - border,
+          })}
+        </ThemedView>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  over: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 1,
+  },
+  card: {
+    position: 'absolute',
+    borderRadius: Spacing.one,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
+  },
+});

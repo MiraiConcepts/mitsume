@@ -302,6 +302,22 @@ export const focusCamera = (
   };
 };
 
+/** What a note too long for a slot's width is widened to: two slots. */
+export const LONG_WIDTH = 2 * SLOT + GRID;
+
+/** The tallest a text card gets, to stay readable with all of it in sight. */
+export const tallest = (width: number): number => Math.max(3 * SLOT, 2 * width);
+
+/**
+ * The size of a text card for text that needs it `needed` tall. One of a
+ * slot's width gets a second slot when it would be too long; any other just
+ * stops there, and the rest is only in the notes.
+ */
+export const textCardSize = (width: number, needed: number): Size =>
+  width === SLOT && needed > tallest(SLOT)
+    ? { w: LONG_WIDTH, h: LONG_WIDTH }
+    : { w: width, h: Math.min(needed, tallest(width)) };
+
 /**
  * A card changing height to `h`, and the cards it shoves: like a column
  * layout, everything beyond it in its column moves by the change, so

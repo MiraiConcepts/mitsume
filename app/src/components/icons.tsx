@@ -19,7 +19,14 @@ import {
   PlusBody,
   TrashBody,
   UndoBody,
+  ChangeIconBody,
+  MoveDownBody,
+  MoveUpBody,
+  ExportBody,
   LeafIconBodies,
+  BackBody,
+  SearchBody,
+  SettingsBody,
   TASK_VIEW,
   TaskDoneBody,
   TaskOpenBody,
@@ -57,6 +64,13 @@ export const PlayIcon = icon(PlayBody);
 export const PlusIcon = icon(PlusBody);
 export const TrashIcon = icon(TrashBody);
 export const UndoIcon = icon(UndoBody);
+export const ChangeIconIcon = icon(ChangeIconBody);
+export const MoveUpIcon = icon(MoveUpBody);
+export const MoveDownIcon = icon(MoveDownBody);
+export const ExportIcon = icon(ExportBody);
+export const BackIcon = icon(BackBody);
+export const SearchIcon = icon(SearchBody);
+export const SettingsIcon = icon(SettingsBody);
 
 export function TaskIcon({
   checked,

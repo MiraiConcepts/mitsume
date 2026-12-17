@@ -159,6 +159,21 @@ export function createNotesStore(doc: Y.Doc) {
     doc.transact(() => leafFor(leafId).set('order', order));
   };
 
+  /** Gives a leaf another icon. Not undoable. */
+  const setLeafIcon = (leafId: string, icon: string) =>
+    doc.transact(() => leafFor(leafId).set('icon', icon));
+
+  /** How much is in a leaf: notes with something written, photos, files. */
+  const countCards = (leafId: string) => {
+    const count = { notes: 0, photos: 0, files: 0 };
+    for (const [id, item] of itemsMapFor(leafId)) {
+      const text = textOf(leafId, id);
+      if (!text) count[item.has('name') ? 'files' : 'photos'] += 1;
+      else if (text.toString().trim()) count.notes += 1;
+    }
+    return count;
+  };
+
   /**
    * The single notepad a leaf had before its notes became chunks — a Y.Text
    * root, emptied once migrateNotepads has moved it into a chunk. (The one
@@ -734,6 +749,16 @@ export function createNotesStore(doc: Y.Doc) {
     return all;
   };
 
+  /** The text of every leaf, each under the name of its icon. */
+  const exportMarkdown = (): string =>
+    listLeaves()
+      .map(({ id, icon }) => {
+        const name = icon.charAt(0).toUpperCase() + icon.slice(1);
+        return `# ${name}\n\n${notesText(id)}`.trimEnd();
+      })
+      .join('\n\n')
+      .concat('\n');
+
   /** Stacking value for a newly added item: above everything present. */
   const nextZ = (canvasId: string): number => {
     let max = 0;
@@ -780,6 +805,8 @@ export function createNotesStore(doc: Y.Doc) {
     listLeaves,
     createLeaf,
     moveLeaf,
+    setLeafIcon,
+    countCards,
     deleteLeaf,
     notepadFor,
     chunkListFor,
@@ -809,6 +836,7 @@ export function createNotesStore(doc: Y.Doc) {
     deleteNotes,
     deleteCards,
     notesText,
+    exportMarkdown,
     nextZ,
     referencesToHash,
     createUndoManager,

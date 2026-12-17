@@ -11,16 +11,14 @@ import {
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { VersionBadge } from '@/components/version-badge';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 
 import { attach } from './attach';
 import { SHORTCUT_LABELS, useShortcuts } from './use-shortcuts';
 import { ViewSwitch } from './view-switch';
 
 import type { EditorHub } from './editor-hub';
-import type { LeafView } from '@/notes/viewport-memory';
+import type { LeafView } from './view-switch';
 import type { ReactNode } from 'react';
 
 /**
@@ -41,7 +39,6 @@ export function ShortcutBar({
   keyboard: boolean;
   switcher?: { view: LeafView; onView: (view: LeafView) => void };
 }) {
-  const theme = useTheme();
   const insets = useSafeAreaInsets();
   useShortcuts(hub);
   const compact = switcher !== undefined;
@@ -66,12 +63,11 @@ export function ShortcutBar({
   );
   return (
     <ThemedView
-      type="backgroundElement"
+      type="frame"
       style={[
         styles.bar,
         compact && styles.compact,
         {
-          borderTopColor: theme.border,
           paddingBottom: Spacing.two + (keyboard ? 0 : insets.bottom),
           paddingLeft: Spacing.three + insets.left,
           paddingRight: Spacing.two + insets.right,
@@ -102,7 +98,6 @@ export function ShortcutBar({
           <View style={styles.space} />
         </>
       )}
-      <VersionBadge />
     </ThemedView>
   );
 }
@@ -156,12 +151,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: Spacing.two,
   },
   compact: {
-    // Five buttons, the switch and the version have to fit a phone.
-    gap: Spacing.one,
+    gap: Spacing.two,
   },
   entry: {
     flexDirection: 'row',

@@ -3,15 +3,19 @@
  * a drag. They run on events, not in render, which the rule can't see.
  */
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, PlaceholderColor, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
-import { GRID } from '@/notes/canvas-math';
+import {
+  FontFamily,
+  PlaceholderColor,
+  Spacing,
+  theme,
+} from '@/constants/theme';
+import { GRID, tallest, textCardSize } from '@/notes/canvas-math';
 import { soleLink, videoOf } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
 import { showBoxes } from '@/notes/text-edit';
@@ -20,6 +24,7 @@ import { useBlobUrl } from '@/notes/use-blob-url';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CardMarkdown } from './card-markdown';
+import { CARD_END, CardEnd } from './card-end';
 import { applyEdit } from './apply-edit';
 import { caretOf, setCaret } from './field-caret';
 import { FileCard, openOrSay } from './file-card';
@@ -51,6 +56,7 @@ const DRAG_MIN_DISTANCE = 2;
  */
 export function CanvasItem({
   item,
+  hidden,
   rect,
   settling,
   settle,
@@ -68,8 +74,11 @@ export function CanvasItem({
   onEditEnd,
   onToggle,
   onPlay,
+  onReadOn,
 }: {
   item: CanvasItemData;
+  /** There to be measured, but not seen yet. */
+  hidden: boolean;
   rect: Rect;
   settling: boolean;
   settle: SettleRect;
@@ -91,6 +100,8 @@ export function CanvasItem({
   onToggle: (id: string, line: number) => void;
   /** The video on this card starts playing. */
   onPlay: (id: string) => void;
+  /** Go to this one in the notes, for the rest of it. */
+  onReadOn: (id: string) => void;
 }) {
   // A drag that starts and ends on a link is still a click to the browser.
   const dragged = useRef(false);
@@ -152,7 +163,7 @@ export function CanvasItem({
         style={[
           styles.item,
           webCursor('pointer'),
-          { zIndex: item.z },
+          { zIndex: item.z, opacity: hidden ? 0 : 1 },
           animated,
         ]}
         collapsable={false}
@@ -169,6 +180,9 @@ export function CanvasItem({
             onToggle={(line) => onToggle(item.id, line)}
             onPlay={play}
             onOpen={open}
+            onReadOn={() => {
+              if (!dragged.current) onReadOn(item.id);
+            }}
           />
         ) : isFileItem(item) ? (
           <FileCard
@@ -187,7 +201,6 @@ export function CanvasItem({
 
 function ImageCard({ hash }: { hash: string }) {
   const url = useBlobUrl(hash);
-  const theme = useTheme();
   return (
     <View style={styles.imageCard}>
       {url ? (
@@ -237,6 +250,7 @@ function TextCard({
   onToggle,
   onPlay,
   onOpen,
+  onReadOn,
 }: {
   text: string;
   width: number;
@@ -248,15 +262,26 @@ function TextCard({
   onToggle: (line: number) => void;
   onPlay: () => void;
   onOpen: (url: string) => void;
+  onReadOn: () => void;
 }) {
   const link = useMemo(() => soleLink(text), [text]);
   const video = useMemo(() => link && videoOf(link), [link]);
-  const theme = useTheme();
+  // How many lines of it are only in the notes.
+  const [beyond, setBeyond] = useState(0);
   const measure = (e: { nativeEvent: { layout: { height: number } } }) => {
     // Square at least; a video's card keeps its shape while you edit the link.
     const least = video ? videoSize(width).h : width;
     const needed = fitHeight(least, e.nativeEvent.layout.height);
-    if (onFit && needed !== height) onFit(needed);
+    // All of it while you write in it, as you can't scroll there.
+    const size =
+      editing || video ? { w: width, h: needed } : textCardSize(width, needed);
+    const over = needed - tallest(width);
+    setBeyond(
+      editing || over <= 0 ? 0 : Math.ceil(over / (FONT_SIZE * LINE_HEIGHT))
+    );
+    if (!onFit) return;
+    if (size.w !== width) onFit(size.h, size.w);
+    else if (size.h !== height) onFit(size.h);
   };
   return (
     <ThemedView
@@ -280,6 +305,7 @@ function TextCard({
           <CardEditor
             text={text}
             color={theme.text}
+            background={theme.backgroundElement}
             onEdit={onEdit}
             onEditEnd={onEditEnd}
           />
@@ -304,15 +330,29 @@ function TextCard({
           onOpen={onOpen}
         />
       ) : (
-        <View onLayout={measure}>
-          <CardMarkdown
-            text={text}
-            fontSize={FONT_SIZE}
-            lineHeight={FONT_SIZE * LINE_HEIGHT}
-            onToggle={onToggle}
-            onOpen={onOpen}
-          />
+        // Cut off above the card's end: only covered, it would show through at
+        // some zooms.
+        <View
+          style={[
+            styles.words,
+            beyond > 0 && {
+              maxHeight: height - CARD_PADDING - CARD_BORDER - CARD_END,
+            },
+          ]}
+        >
+          <View onLayout={measure}>
+            <CardMarkdown
+              text={text}
+              fontSize={FONT_SIZE}
+              lineHeight={FONT_SIZE * LINE_HEIGHT}
+              onToggle={onToggle}
+              onOpen={onOpen}
+            />
+          </View>
         </View>
+      )}
+      {beyond > 0 && !editing && !link && (
+        <CardEnd lines={beyond} onPress={onReadOn} />
       )}
     </ThemedView>
   );
@@ -322,11 +362,13 @@ function TextCard({
 function CardEditor({
   text,
   color,
+  background,
   onEdit,
   onEditEnd,
 }: {
   text: string;
   color: string;
+  background: string;
   onEdit: (text: string) => void;
   onEditEnd: () => void;
 }) {
@@ -367,6 +409,7 @@ function CardEditor({
         text={text}
         style={styles.text}
         size={TASK_SIZE}
+        background={background}
         onToggle={toggle}
       />
     </View>
@@ -393,6 +436,8 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     overflow: 'hidden',
+    // A see-through picture is on a card, not on the canvas's lines.
+    backgroundColor: theme.backgroundElement,
     borderRadius: Spacing.one,
     pointerEvents: 'none',
   },
@@ -419,6 +464,10 @@ const styles = StyleSheet.create({
     // starts a text selection.
     pointerEvents: 'box-none',
     ...noSelect,
+  },
+  words: {
+    overflow: 'hidden',
+    pointerEvents: 'box-none',
   },
   linkCard: {
     padding: 0,

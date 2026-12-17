@@ -2,7 +2,7 @@ import { findLinks } from './links';
 
 /**
  * The small slice of Markdown a card shows formatted: headings, task
- * boxes, bullet and numbered lists, and bold / italic / code / links inside
+ * boxes, bullet and numbered lists, quotes, and bold / italic / code / links inside
  * a line.
  * Line-based on purpose — every block knows the line it came from, so a
  * tick on the card can be written back into the note's text exactly there.
@@ -34,12 +34,14 @@ export type Block =
       marker: string;
       inline: Inline[];
     }
+  | { kind: 'quote'; line: number; inline: Inline[] }
   | { kind: 'paragraph'; line: number; inline: Inline[] }
   | { kind: 'blank'; line: number };
 
 const HEADING = /^(#{1,3})\s+(.*)$/;
 const TASK = /^(\s*)[-*+]\s+\[([ xX])\](?:\s+(.*))?$/;
 const BULLET = /^(\s*)[-*+]\s+(.*)$/;
+const QUOTE = /^ {0,3}>\s?(.*)$/;
 const ORDERED = /^(\s*)(\d+[.)])\s+(.*)$/;
 
 /** Two spaces (or a tab) of leading whitespace is one level of nesting. */
@@ -83,6 +85,8 @@ export function parseMarkdown(text: string): Block[] {
         marker: m[2],
         inline: parseInline(m[3]),
       };
+    m = QUOTE.exec(raw);
+    if (m) return { kind: 'quote', line, inline: parseInline(m[1]) };
     return { kind: 'paragraph', line, inline: parseInline(raw) };
   });
 }

@@ -1,3 +1,5 @@
+import { Keyboard, Platform } from 'react-native';
+
 import type { Selection } from '@/notes/text-edit';
 import type { TextInput } from 'react-native';
 
@@ -7,6 +9,16 @@ export function caretOf(target: unknown): Selection | null {
   return typeof field?.selectionStart === 'number'
     ? { start: field.selectionStart, end: field.selectionEnd ?? 0 }
     : null;
+}
+
+/**
+ * Puts you in a field, with the keyboard up. Closing Android's keyboard leaves
+ * its field focused, and focusing that one again would do nothing.
+ */
+export function focusField(field: TextInput) {
+  if (Platform.OS === 'android' && field.isFocused() && !Keyboard.isVisible())
+    field.blur();
+  field.focus();
 }
 
 export function setCaret(field: TextInput, start: number, end = start) {

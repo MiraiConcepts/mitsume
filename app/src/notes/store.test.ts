@@ -124,6 +124,31 @@ describe('createNotesStore', () => {
     ]);
   });
 
+  it('gives a leaf another icon, and counts what is in it', () => {
+    const store = createNotesStore(new Y.Doc());
+    const leaf = store.createLeaf('cart');
+    store.setLeafIcon(leaf, 'plane');
+    expect(store.listLeaves()[0].icon).toBe('plane');
+    store.insertTextChunk(leaf, null, 'a');
+    store.insertTextChunk(leaf, null, ' ');
+    store.addPhotos(leaf, undefined, [
+      ingested(),
+      { ...ingested(), name: 'a.pdf' },
+    ]);
+    expect(store.countCards(leaf)).toEqual({ notes: 1, photos: 1, files: 1 });
+  });
+
+  it('exports every leaf as Markdown', () => {
+    const store = createNotesStore(new Y.Doc());
+    const a = store.createLeaf('cart');
+    store.createLeaf('home');
+    const first = store.insertTextChunk(a, null, '- [x] milk');
+    store.typeChunk(a, first, '- [x] milk\n---\neggs');
+    expect(store.exportMarkdown()).toBe(
+      '# Cart\n\n- [x] milk\n---\neggs\n\n# Home\n'
+    );
+  });
+
   it('moves a leaf to any position', () => {
     const store = createNotesStore(new Y.Doc());
     store.ensureDefaultLeaf(DEFAULT_LEAF_ID);

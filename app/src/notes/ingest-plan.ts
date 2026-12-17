@@ -12,6 +12,28 @@ export const DISPLAY_WEBP_QUALITY = 0.8;
 /** What every browser shows; anything else (a phone's HEIC) needs a copy. */
 const SHOWN_EVERYWHERE = /^image\/(jpeg|png|webp|avif|svg\+xml)$/;
 
+const textAt = (bytes: Uint8Array, at: number, length: number): string =>
+  String.fromCharCode(...bytes.subarray(at, at + length));
+
+/**
+ * Whether a picture moves, from the start of its file: a GIF (a still one
+ * loses nothing by counting), an animated WebP, or an animated PNG, which says
+ * so in a chunk before its first image.
+ */
+export function isAnimated(bytes: Uint8Array): boolean {
+  if (textAt(bytes, 0, 3) === 'GIF') return true;
+  if (textAt(bytes, 0, 4) === 'RIFF' && textAt(bytes, 8, 8) === 'WEBPVP8X')
+    return (bytes[20] & 2) !== 0;
+  if (textAt(bytes, 1, 3) !== 'PNG') return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 8; at + 8 <= bytes.length; at += view.getUint32(at) + 12) {
+    const chunk = textAt(bytes, at + 4, 4);
+    if (chunk === 'acTL') return true;
+    if (chunk === 'IDAT') return false;
+  }
+  return false;
+}
+
 export type RenditionPlan =
   | { reencode: false }
   | { reencode: true; w: number; h: number };
@@ -20,10 +42,11 @@ export function renditionPlan(
   naturalW: number,
   naturalH: number,
   mime: string,
-  bytes: number
+  bytes: number,
+  animated: boolean
 ): RenditionPlan {
-  // Re-encoding a GIF would flatten its animation; pass through untouched.
-  if (mime === 'image/gif') return { reencode: false };
+  // Re-encoding would leave only its first frame; pass through untouched.
+  if (animated) return { reencode: false };
   const longEdge = Math.max(naturalW, naturalH);
   if (
     longEdge <= DISPLAY_MAX_EDGE &&

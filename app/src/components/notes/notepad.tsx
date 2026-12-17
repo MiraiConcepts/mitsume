@@ -11,17 +11,17 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
-import { AccentTint, FontFamily, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { AccentTint, FontFamily, Spacing, theme } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
 import { textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
+import { useSettings } from '@/settings/settings';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
 import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
-import { caretOf, setCaret } from './field-caret';
+import { caretOf, focusField, setCaret } from './field-caret';
 import {
   blurField,
   caretLine,
@@ -82,12 +82,12 @@ const isBlock = (item: CanvasItem): boolean =>
 const isBlank = (item: CanvasItem): boolean =>
   isTextItem(item) && item.text.trim() === '';
 
+/** Between chunks of one section. */
+const GAP = Spacing.two + Spacing.one;
 /** Within this many px of the end counts as reading the latest note. */
 const AT_END_SLOP = 24;
 /** How long a spotlit note stays highlighted. */
 const SPOTLIGHT_MS = 1600;
-/** Between chunks of one section. */
-const GAP = Spacing.two + Spacing.one;
 /** Longer than a click takes, from press to release. */
 const DROP_DRAFT_MS = 300;
 /** Room left above a spotlit note when it scrolls into view. */
@@ -122,6 +122,7 @@ export function Notepad({
   onCopySection,
   onDeleteSection,
   onShowPhoto,
+  photosOnCanvas,
   onHidePhoto,
   spotlight,
 }: {
@@ -146,12 +147,13 @@ export function Notepad({
   onDeleteSection: (ids: string[]) => void;
   /** Goes to a photo on the canvas. */
   onShowPhoto: (id: string) => void;
+  /** That shows it on the canvas beside the notes. */
+  photosOnCanvas: boolean;
   /** Takes a photo out of the notes, leaving it on the canvas. */
   onHidePhoto: (id: string) => void;
   /** Its card was double-clicked: scroll to the note and highlight it. */
   spotlight?: Spotlight | null;
 }) {
-  const theme = useTheme();
   // Pad the column rather than inset the pane, so the text clears Android's
   // status bar and gesture pill. Zero on web, where the page owns its chrome.
   const insets = useSafeAreaInsets();
@@ -240,7 +242,7 @@ export function Notepad({
       (focus.id === TAIL ? tailField.current : fields.current.get(focus.id));
     if (!focus || !field) return;
     pendingFocus.current = null;
-    field.focus();
+    focusField(field);
     if (focus.id === TAIL) return;
     const { caret } = focus;
     setCaret(
@@ -620,7 +622,7 @@ export function Notepad({
   const focusEnd = () => {
     const field = tail ? tailField.current : fields.current.get(last.id);
     if (!field) return;
-    field.focus();
+    focusField(field);
     if (!tail && isTextItem(last)) setCaret(field, last.text.length);
   };
 
@@ -647,7 +649,8 @@ export function Notepad({
     }
     const top = Math.max(
       (tops.current.get(head) ?? 0) + at,
-      scrollTop.current + Spacing.two
+      // Clear of the status bar, which the notes scroll under.
+      scrollTop.current + insets.top + Spacing.two
     );
     setTools((now) =>
       now?.head === head && now.top === top ? now : { head, top }
@@ -665,7 +668,12 @@ export function Notepad({
   const empty = tail ? EMPTY : null;
   const shown = empty ? [...chunks, empty] : chunks;
 
-  const textStyle: TextStyle[] = [styles.text, { color: theme.text }];
+  const size = TEXT_SIZES[useSettings().textSize];
+  const textStyle: TextStyle[] = [
+    styles.text,
+    { color: theme.text, fontSize: size.font },
+    { lineHeight: size.line, minHeight: size.line },
+  ];
 
   return (
     <ThemedView style={styles.root}>
@@ -744,9 +752,7 @@ export function Notepad({
                     focusable={false}
                     style={styles.aboveLine}
                   />
-                  <View
-                    style={[styles.divider, { backgroundColor: theme.border }]}
-                  />
+                  <View testID="section-line" style={styles.divider} />
                 </>
               ) : (
                 index > 0 && <View style={styles.gap} />
@@ -777,6 +783,8 @@ export function Notepad({
                   item={item}
                   selected={item.id === selectedId}
                   style={textStyle}
+                  size={size}
+                  background={theme.background}
                   placeholder={
                     item === shown.at(-1) ? 'Start typing…' : undefined
                   }
@@ -811,6 +819,7 @@ export function Notepad({
                 <PhotoGallery
                   photos={photosOf.get(item.id) ?? [item]}
                   selectedId={selectedId}
+                  onCanvas={photosOnCanvas}
                   onPress={(id) => {
                     selectBlock(id);
                     const pressed = items[id];
@@ -847,6 +856,8 @@ function TextChunk({
   item,
   selected,
   style,
+  size,
+  background,
   placeholder,
   placeholderColor,
   autoFocus,
@@ -860,6 +871,8 @@ function TextChunk({
   item: TextItem;
   selected: boolean;
   style: TextStyle[];
+  size: TextSize;
+  background: string;
   placeholder: string | undefined;
   placeholderColor: string;
   autoFocus: boolean;
@@ -916,7 +929,10 @@ function TextChunk({
               Platform.OS === 'android'
                 ? (e) =>
                     setLines(
-                      linesIn(e.nativeEvent.contentSize.height / fontScale)
+                      linesIn(
+                        e.nativeEvent.contentSize.height / fontScale,
+                        size
+                      )
                     )
                 : undefined
             }
@@ -930,13 +946,19 @@ function TextChunk({
             autoFocus={autoFocus}
             style={[
               ...style,
-              { minHeight: lines * LINE_HEIGHT * fontScale },
+              { minHeight: lines * size.line * fontScale },
               framed && [styles.address, { color: placeholderColor }],
               framed && !focused && styles.addressAtRest,
             ]}
           />
           {!framed && (
-            <TaskBoxes text={item.text} style={style} onToggle={toggle} />
+            <TaskBoxes
+              size={size.box}
+              background={background}
+              text={item.text}
+              style={style}
+              onToggle={toggle}
+            />
           )}
         </View>
       )}
@@ -952,12 +974,17 @@ const webText = Platform.select({
   web: { outlineStyle: 'none', fieldSizing: 'content' } as unknown as TextStyle,
 });
 
-const FONT_SIZE = 16;
-const LINE_HEIGHT = 24;
+/** The notes' text, and the box of a task in it, by what is set. */
+const TEXT_SIZES = {
+  small: { font: 14, line: 21, box: 16 },
+  medium: { font: 16, line: 24, box: 18 },
+  large: { font: 20, line: 30, box: 22 },
+} as const;
+type TextSize = (typeof TEXT_SIZES)[keyof typeof TEXT_SIZES];
 /** The lines in text this tall, the last of which may be a short one. A bit
  * over a whole line is only rounding. */
-const linesIn = (height: number): number =>
-  Math.max(1, Math.ceil(height / LINE_HEIGHT - 0.2));
+const linesIn = (height: number, { line }: TextSize): number =>
+  Math.max(1, Math.ceil(height / line - 0.2));
 
 /** Text too short to wrap onto a second line, even in a narrow window. */
 const SHORT_LINE = /^.{0,20}$/;
@@ -977,9 +1004,6 @@ const styles = StyleSheet.create({
   },
   text: {
     fontFamily: FontFamily,
-    fontSize: FONT_SIZE,
-    lineHeight: LINE_HEIGHT,
-    minHeight: LINE_HEIGHT,
     padding: 0,
     ...webText,
   },
@@ -1018,6 +1042,7 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
     marginBottom: Spacing.three,
+    backgroundColor: theme.border,
     pointerEvents: 'none',
   },
   chunk: {

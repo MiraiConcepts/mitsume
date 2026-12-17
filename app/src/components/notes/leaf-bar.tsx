@@ -1,13 +1,16 @@
+/* eslint-disable react-hooks/refs --
+ * As in canvas-view: the gestures' callbacks read a ref (where the button is,
+ * for its menu). They run on events, not in render, which the rule can't see.
+ */
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LeafIcon, PlusIcon } from '@/components/icons';
+import { LeafIcon, PlusIcon, SettingsIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
-import { AccentColor, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { AccentColor, Spacing, theme } from '@/constants/theme';
 import { webCursor } from '@/utils/web-cursor';
 
 import type { LeafMeta } from '@/notes/types';
@@ -16,7 +19,7 @@ const BUTTON = 48;
 const ICON = 28;
 const GAP = Spacing.one;
 /** One rail slot: a button plus the gap below it. */
-const STEP = BUTTON + GAP;
+export const STEP = BUTTON + GAP;
 /** Distinguishes a drag from a click. */
 const DRAG_MIN_DISTANCE = 4;
 
@@ -29,9 +32,9 @@ const clamp = (n: number, lo: number, hi: number) =>
 /**
  * The rail on the far left: an icon per leaf (the open one in the accent
  * color, with a bar at the rail's edge), and + at the end to add a leaf via
- * the icon picker.
- * Right-click a leaf (long-press on Android) to delete it; drag one up or down
- * with the mouse to reorder (web only — long-press is delete on Android).
+ * the icon picker. The settings are at its foot.
+ * A press on the open leaf, or a right-click (a long press on Android) on any,
+ * opens its menu. With a mouse, drag one up or down to reorder.
  */
 export function LeafBar({
   leaves,
@@ -39,20 +42,29 @@ export function LeafBar({
   adding,
   onSelect,
   onAdd,
-  onDelete,
+  menuId,
+  onMenu,
   onMove,
+  settings,
+  onSettings,
 }: {
   leaves: LeafMeta[];
-  activeId: string;
+  /** Null while the settings are open instead. */
+  activeId: string | null;
   /** The icon picker is open. */
   adding: boolean;
   onSelect: (id: string) => void;
   /** Hears how far down the window the + is, for the picker to go beside. */
   onAdd: (at: number) => void;
-  onDelete: (id: string) => void;
+  /** The leaf whose menu is open. */
+  menuId: string | null;
+  /** Hears how far down the window the leaf is, for its menu to go beside. */
+  onMenu: (id: string, at: number) => void;
   onMove: (id: string, toIndex: number) => void;
+  /** The settings are open. */
+  settings: boolean;
+  onSettings: () => void;
 }) {
-  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const plus = useRef<View>(null);
   // The leaf being dragged and how far. Ephemeral — only the drop is written
@@ -94,23 +106,17 @@ export function LeafBar({
   };
 
   return (
-    <ThemedView
-      type="backgroundElement"
-      style={[
-        styles.bar,
-        { width: RAIL + insets.left, borderRightColor: theme.border },
-      ]}
-    >
+    <ThemedView type="frame" style={{ width: RAIL + insets.left }}>
       <ScrollView
         contentContainerStyle={[
           styles.list,
           {
             paddingTop: Spacing.three + insets.top,
-            paddingBottom: Spacing.three + insets.bottom,
             paddingLeft: insets.left,
           },
         ]}
         showsVerticalScrollIndicator={false}
+        style={styles.leaves}
       >
         {leaves.map((leaf, index) => (
           <LeafButton
@@ -121,7 +127,8 @@ export function LeafBar({
             dragging={leaf.id === drag?.id}
             offset={offsetAt(index)}
             onSelect={onSelect}
-            onDelete={onDelete}
+            menu={leaf.id === menuId}
+            onMenu={onMenu}
             onDrag={onDrag}
             onDrop={onDrop}
             onCancel={onCancel}
@@ -142,6 +149,28 @@ export function LeafBar({
           />
         </Tap>
       </ScrollView>
+      <View
+        style={[
+          styles.foot,
+          {
+            paddingLeft: insets.left,
+            paddingBottom: Spacing.one + insets.bottom,
+          },
+        ]}
+      >
+        <Tap
+          accessibilityLabel="Settings"
+          aria-selected={settings}
+          onPress={onSettings}
+          style={styles.button}
+        >
+          {settings && <View style={styles.open} />}
+          <SettingsIcon
+            size={ICON}
+            color={settings ? AccentColor : theme.textSecondary}
+          />
+        </Tap>
+      </View>
     </ThemedView>
   );
 }
@@ -152,8 +181,9 @@ function LeafButton({
   active,
   dragging,
   offset,
+  menu,
   onSelect,
-  onDelete,
+  onMenu,
   onDrag,
   onDrop,
   onCancel,
@@ -163,15 +193,21 @@ function LeafButton({
   active: boolean;
   dragging: boolean;
   offset: number;
+  /** Its menu is open. */
+  menu: boolean;
   onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
+  onMenu: (id: string, at: number) => void;
   onDrag: (id: string, dy: number) => void;
   onDrop: (id: string, dy: number) => void;
   onCancel: () => void;
 }) {
-  const theme = useTheme();
   const [hovered, setHovered] = useState(false);
   const { id } = leaf;
+  const button = useRef<View>(null);
+  const openMenu = useCallback(
+    () => button.current?.measureInWindow((_x, y) => onMenu(id, y)),
+    [id, onMenu]
+  );
   // Gestures must stay referentially stable while one runs (a recreated
   // gesture detaches mid-drag), so the callbacks they close over are stable
   // too — the rail's drag state changes every move, these don't.
@@ -179,7 +215,9 @@ function LeafButton({
     const tap = Gesture.Tap()
       .runOnJS(true)
       .onEnd((_, success) => {
-        if (success) onSelect(id);
+        if (!success) return;
+        if (active) openMenu();
+        else onSelect(id);
       });
     const start = { y: 0 };
     // Distance from where the pointer went DOWN: RNGH's translation on web
@@ -200,9 +238,9 @@ function LeafButton({
     const hold = Gesture.LongPress()
       .enabled(Platform.OS !== 'web')
       .runOnJS(true)
-      .onStart(() => onDelete(id));
+      .onStart(openMenu);
     return Gesture.Race(drag, hold, tap);
-  }, [id, onSelect, onDelete, onDrag, onDrop, onCancel]);
+  }, [id, active, onSelect, openMenu, onDrag, onDrop, onCancel]);
 
   // Right-click is a DOM event RN's types don't list; RN Web forwards it.
   const contextMenu =
@@ -210,7 +248,7 @@ function LeafButton({
       ? {
           onContextMenu: (e: { preventDefault: () => void }) => {
             e.preventDefault();
-            onDelete(id);
+            openMenu();
           },
         }
       : {};
@@ -218,6 +256,7 @@ function LeafButton({
   return (
     <GestureDetector gesture={gesture}>
       <View
+        ref={button}
         {...contextMenu}
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -228,7 +267,8 @@ function LeafButton({
           styles.button,
           webCursor(dragging ? 'grabbing' : 'pointer'),
           {
-            backgroundColor: hovered ? theme.backgroundSelected : 'transparent',
+            backgroundColor:
+              hovered || menu ? theme.backgroundSelected : 'transparent',
             transform: [{ translateY: offset }],
           },
           dragging && styles.dragging,
@@ -247,8 +287,12 @@ function LeafButton({
 }
 
 const styles = StyleSheet.create({
-  bar: {
-    borderRightWidth: StyleSheet.hairlineWidth,
+  leaves: {
+    flex: 1,
+  },
+  foot: {
+    alignItems: 'center',
+    paddingTop: Spacing.one,
   },
   list: {
     alignItems: 'center',

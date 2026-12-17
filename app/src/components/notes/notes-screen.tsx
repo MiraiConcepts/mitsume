@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  Keyboard,
+  Platform,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 
 import {
   SafeAreaInsetsContext,
@@ -19,27 +25,26 @@ import { useYSnapshot } from '@/notes/use-y-snapshot';
 import {
   forgetCamera,
   loadActiveLeaf,
-  loadLeafView,
   saveActiveLeaf,
-  saveLeafView,
 } from '@/notes/viewport-memory';
 
 import { attachPending } from './attach';
-import { DeleteLeafDialog } from './delete-leaf-dialog';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
-import { LeafBar, RAIL } from './leaf-bar';
+import { LeafBar, RAIL, STEP } from './leaf-bar';
+import { LeafMenu } from './leaf-menu';
 import { OpenLeaf } from './open-leaf';
+import { RailPopover } from './rail-popover';
+import { SettingsScreen } from './settings-screen';
 import { ShortcutBar } from './shortcut-bar';
 
 import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
-import type { LeafView } from '@/notes/viewport-memory';
+import type { LeafView } from './view-switch';
 
 /**
  * Below this width a leaf shows one half at a time — its notes or its canvas.
- * The switch in the bottom bar flips it, as does tapping the open leaf in the
- * rail; each leaf remembers its own.
+ * The switch in the bottom bar flips it. A leaf always opens on its notes.
  */
 const SPLIT_MIN_WIDTH = 768;
 /** Toasts sit just above the canvas's zoom control. */
@@ -98,7 +103,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const [hub] = useState(createEditorHub);
   useEffect(() => void attachPending(hub), [hub]);
   const { width } = useWindowDimensions();
-  const keyboard = useKeyboardHeight();
+  // Going to the canvas sends the keyboard away: make no room for it from then
+  // on, or the canvas would open short and jump once it had gone.
+  const keyboardNow = useKeyboardHeight();
+  const [leaving, setLeaving] = useState(false);
+  if (leaving && keyboardNow === 0) setLeaving(false);
+  const keyboard = leaving ? 0 : keyboardNow;
   const narrow = width < SPLIT_MIN_WIDTH;
   // Snapshot subscribes this component to leaf changes (from this device or
   // a remote peer); the store keeps the single sorting rule.
@@ -123,55 +133,52 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   // Beside the +, this far down; null while closed.
   const [pickerAt, setPickerAt] = useState<number | null>(null);
   const closePicker = useCallback(() => setPickerAt(null), []);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  // Loaded lazily per leaf; the state only exists to re-render on a flip.
-  const [views, setViews] = useState<Record<string, LeafView>>({});
-  const viewOf = useCallback(
-    (id: string) => views[id] ?? loadLeafView(id),
-    [views]
+  // Likewise the menu of a leaf, which can go while it is open.
+  const [menu, setMenu] = useState<{ id: string; at: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = useCallback(
+    (id: string, at: number) => setMenu({ id, at }),
+    []
   );
+  const menuIndex = leaves.findIndex((leaf) => leaf.id === menu?.id);
+
+  // Every leaf opens on its notes, so the canvas is only shown for as long as
+  // you stay in the one you flipped.
+  const [flipped, setFlipped] = useState<string | null>(null);
+  const view: LeafView = activeId && flipped === activeId ? 'canvas' : 'notes';
+
+  // In place of the open leaf, and of the bar for writing in it.
+  const [settings, setSettings] = useState(false);
+  const closeSettings = useCallback(() => setSettings(false), []);
 
   const selectLeaf = useCallback((id: string) => {
+    setSettings(false);
     setChosenId(id);
+    setFlipped(null);
     saveActiveLeaf(id);
   }, []);
   const showView = useCallback(
     (view: LeafView) => {
-      if (!activeId) return;
-      saveLeafView(activeId, view);
-      setViews((prev) => ({ ...prev, [activeId]: view }));
+      setFlipped(view === 'canvas' ? (activeId ?? null) : null);
+      setLeaving(view === 'canvas' && keyboardNow > 0);
+      if (view === 'canvas') Keyboard.dismiss();
     },
-    [activeId]
-  );
-  const tapLeaf = useCallback(
-    (id: string) => {
-      if (!narrow || id !== activeId) return selectLeaf(id);
-      showView(viewOf(id) === 'notes' ? 'canvas' : 'notes');
-    },
-    [narrow, activeId, selectLeaf, showView, viewOf]
+    [activeId, keyboardNow]
   );
   const addLeaf = (icon: LeafIconName) => {
     closePicker();
     selectLeaf(store.createLeaf(icon));
   };
-  // The last leaf can't be deleted, so there is nothing to ask about.
-  const askDelete = useCallback(
-    (id: string) => {
-      if (store.leaves.size > 1) setDeletingId(id);
-    },
-    [store]
-  );
-  const confirmDelete = () => {
-    if (!deletingId) return;
-    setDeletingId(null);
+  const deleteLeaf = (id: string) => {
+    closeMenu();
+    if (leaves.length === 1) return;
     // Open a neighbour first, so the leaf's views unmount before it goes.
-    if (deletingId === activeId) {
-      const index = leaves.findIndex((leaf) => leaf.id === deletingId);
+    if (id === activeId) {
+      const index = leaves.findIndex((leaf) => leaf.id === id);
       selectLeaf((leaves[index + 1] ?? leaves[index - 1]).id);
     }
-    forgetCamera(deletingId);
-    void deleteLeafWithBlobs(store, deletingId);
+    forgetCamera(id);
+    void deleteLeafWithBlobs(store, id);
   };
   const moveLeaf = useCallback(
     (id: string, toIndex: number) => store.moveLeaf(id, toIndex),
@@ -179,7 +186,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   );
 
   if (!activeId) return null;
-  const view = viewOf(activeId);
   const showNotes = !narrow || view === 'notes';
   const showCanvas = !narrow || view === 'canvas';
   return (
@@ -195,30 +201,37 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
         ]}
       >
         <EditorHubContext value={hub}>
-          <SafeAreaInsetsContext value={aboveBar}>
+          <SafeAreaInsetsContext value={settings ? insets : aboveBar}>
             <View style={styles.leaf}>
               <LeafBar
                 leaves={leaves}
-                activeId={activeId}
+                activeId={settings ? null : activeId}
                 adding={pickerAt !== null}
-                onSelect={tapLeaf}
+                onSelect={selectLeaf}
                 onAdd={setPickerAt}
-                onDelete={askDelete}
+                menuId={menu?.id ?? null}
+                onMenu={openMenu}
                 onMove={moveLeaf}
+                settings={settings}
+                onSettings={() => setSettings(!settings)}
               />
-              <OpenLeaf
-                key={activeId}
-                leafId={activeId}
-                store={store}
-                showNotes={showNotes}
-                showCanvas={showCanvas}
-                autoFit={!narrow}
-                onView={showView}
-              />
+              {settings ? (
+                <SettingsScreen handle={handle} onClose={closeSettings} />
+              ) : (
+                <OpenLeaf
+                  key={activeId}
+                  leafId={activeId}
+                  store={store}
+                  showNotes={showNotes}
+                  showCanvas={showCanvas}
+                  autoFit={!narrow}
+                  onView={showView}
+                />
+              )}
               <ToastHost
                 // Over the notes alone it would cover the latest ones, which
                 // are at the bottom; the top is the free end.
-                {...(showCanvas
+                {...(showCanvas && !settings
                   ? { bottom: TOAST_BOTTOM }
                   : {
                       top: Spacing.three + insets.top,
@@ -227,26 +240,45 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                 right={Spacing.three + insets.right}
               />
               {pickerAt !== null && (
-                <IconPicker
-                  at={pickerAt}
-                  onPick={addLeaf}
-                  onClose={closePicker}
-                />
+                <RailPopover at={pickerAt} onClose={closePicker}>
+                  {(room) => <IconPicker room={room} onPick={addLeaf} />}
+                </RailPopover>
+              )}
+              {menu && menuIndex >= 0 && (
+                <RailPopover at={menu.at} onClose={closeMenu}>
+                  {(room) => (
+                    <LeafMenu
+                      leaf={leaves[menuIndex]}
+                      index={menuIndex}
+                      count={leaves.length}
+                      room={room}
+                      contents={() => store.countCards(menu.id)}
+                      onIcon={(icon) => {
+                        closeMenu();
+                        store.setLeafIcon(menu.id, icon);
+                      }}
+                      onMove={(to) => {
+                        store.moveLeaf(menu.id, to);
+                        // Stays open, beside it, to move it on.
+                        openMenu(menu.id, menu.at + (to - menuIndex) * STEP);
+                      }}
+                      onDelete={() => deleteLeaf(menu.id)}
+                      onClose={closeMenu}
+                    />
+                  )}
+                </RailPopover>
               )}
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
-        <ShortcutBar
-          hub={hub}
-          keyboard={keyboard > 0}
-          switcher={narrow ? { view, onView: showView } : undefined}
-        />
+        {!settings && (
+          <ShortcutBar
+            hub={hub}
+            keyboard={keyboard > 0}
+            switcher={narrow ? { view, onView: showView } : undefined}
+          />
+        )}
       </View>
-      <DeleteLeafDialog
-        visible={deletingId !== null}
-        onConfirm={confirmDelete}
-        onClose={() => setDeletingId(null)}
-      />
     </ThemedView>
   );
 }

@@ -3,7 +3,7 @@
 > Releases are **symmetric** (decided 2026-07-07): pushes to `main` only run CI
 > checks; a `v*` tag fires BOTH the web image and the Android APK from the same
 > commit, so both platforms always carry the same version (visible in the
-> in-app version badge, bottom-right). Android lands as a signed arm64 APK
+> in-app settings). Android lands as a signed arm64 APK
 > on a GitHub Release, tracked by
 > [Obtainium](https://github.com/ImranR98/Obtainium); web lands as
 > `ghcr.io/miraiconcepts/mitsume:latest`, deployed by Watchtower.
@@ -46,7 +46,7 @@
    (Downloads the artifact, signs with `~/.mitsume-keys` in a small JRE container,
    verifies the signature, creates the GitHub Release with the APK.)
 5. Obtainium picks up the APK on its next poll; Watchtower deploys the web image
-   on its next cycle. Verify parity via the version badge on both.
+   on its next cycle. Verify parity via the version in the settings on both.
 
 `gh workflow run 'Android APK'` / `'Web image'` (workflow_dispatch) still exist
 for untagged smoke builds — they publish nothing user-facing on their own
@@ -63,7 +63,7 @@ git tag v0.2.6-web.1 && git push origin main v0.2.6-web.1
 ```
 
 The `-web` suffix makes the Android workflow skip itself; only the web image
-builds and deploys. The version badge makes the divergence visible (web
+builds and deploys. The version in the settings makes the divergence visible (web
 `0.2.6-web.1`, phone `0.2.6`) — deliberate, not drift. The next full release
 (e.g. `v0.2.7`) re-syncs both channels. Never run `sign-release.sh` for a
 web-only cut.

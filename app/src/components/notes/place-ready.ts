@@ -19,8 +19,8 @@ export async function placeReady<T>(
     try {
       ready.push(await ingest(one));
     } catch (error) {
-      tooBig ||= error instanceof TooBigError;
-      console.warn('mitsume: could not be added', error);
+      if (error instanceof TooBigError) tooBig = true;
+      else console.warn('mitsume: could not be added', error);
     }
   if (ready.length > 0) place(ready);
   const failed = added.length - ready.length;

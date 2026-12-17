@@ -5,8 +5,7 @@ import { MinusIcon, PlusIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 
 import type { ReactNode } from 'react';
 
@@ -31,7 +30,6 @@ export function ZoomControl({
   /** Present while pinned (or always, where the canvas doesn't auto-fit). */
   onFit?: () => void;
 }) {
-  const theme = useTheme();
   // Clear of Android's navigation bar (the app draws edge to edge).
   const insets = useSafeAreaInsets();
   return (

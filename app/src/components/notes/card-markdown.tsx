@@ -2,8 +2,13 @@ import { useMemo } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { FontFamily, Spacing, bold } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import {
+  AccentColor,
+  FontFamily,
+  Spacing,
+  bold,
+  theme,
+} from '@/constants/theme';
 import { parseMarkdown } from '@/notes/markdown';
 
 import { TaskMark } from './task-mark';
@@ -15,7 +20,7 @@ const HEADING_SCALE = { 1: 1.5, 2: 1.3, 3: 1.15 } as const;
 
 /**
  * A text card's note, formatted: headings, task boxes, bullet and numbered
- * lists, bold / italic / code. Every line keeps its own row, so the card is
+ * lists, quotes, bold / italic / code. Every line keeps its own row, so the card is
  * as tall as the note has lines and a blank line still reads as a gap.
  * Tapping a task box calls `onToggle` with that line, and a link `onOpen`
  * with its address.
@@ -33,7 +38,6 @@ export function CardMarkdown({
   onToggle?: (line: number) => void;
   onOpen?: (url: string) => void;
 }) {
-  const theme = useTheme();
   const blocks = useMemo(() => parseMarkdown(text), [text]);
   const base: TextStyle = {
     color: theme.text,
@@ -120,6 +124,14 @@ export function CardMarkdown({
             <Text style={[base, styles.fill]}>{spans(block.inline)}</Text>
           </View>
         );
+      case 'quote':
+        return (
+          <View key={block.line} style={[styles.row, styles.quote]}>
+            <Text style={[base, styles.fill]}>
+              {block.inline.length > 0 ? spans(block.inline) : ' '}
+            </Text>
+          </View>
+        );
       case 'paragraph':
         return (
           <Text key={block.line} style={base}>
@@ -176,6 +188,11 @@ const styles = StyleSheet.create({
   },
   fill: {
     flex: 1,
+  },
+  quote: {
+    borderLeftWidth: 3,
+    borderLeftColor: AccentColor,
+    paddingLeft: Spacing.two + Spacing.one,
   },
   italic: {
     // Android has none for our font, and would take the phone's own.

@@ -1,7 +1,6 @@
 import { StyleSheet, Text } from 'react-native';
 
-import { FontFamily, ThemeColor, bold } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { FontFamily, ThemeColor, bold, theme } from '@/constants/theme';
 
 import type { TextProps, TextStyle } from 'react-native';
 
@@ -16,7 +15,6 @@ export function ThemedText({
   themeColor,
   ...rest
 }: ThemedTextProps) {
-  const theme = useTheme();
   const color = theme[themeColor ?? 'text'];
   const own = [{ color, fontFamily: FontFamily }, styles[type], style];
   const { fontWeight, color: shown } = StyleSheet.flatten<TextStyle>(own);

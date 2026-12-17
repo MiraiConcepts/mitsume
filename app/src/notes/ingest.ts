@@ -4,7 +4,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import { putPending } from './blob-cache';
 import { MOST_BYTES, TooBigError, fileFields } from './files';
-import { DISPLAY_WEBP_QUALITY, renditionPlan } from './ingest-plan';
+import { DISPLAY_WEBP_QUALITY, isAnimated, renditionPlan } from './ingest-plan';
 import { drainUploads } from './uploader';
 
 import type { IngestedImage } from './types';
@@ -32,7 +32,13 @@ export async function ingestPicked({
   const original = new File(uri);
   const originalMime = mimeType ?? 'image/jpeg';
   const originalSize = original.size;
-  const plan = renditionPlan(width, height, originalMime, originalSize);
+  const plan = renditionPlan(
+    width,
+    height,
+    originalMime,
+    originalSize,
+    isAnimated(await original.bytes())
+  );
   const copy = plan.reencode
     ? await (
         await ImageManipulator.manipulate(uri)

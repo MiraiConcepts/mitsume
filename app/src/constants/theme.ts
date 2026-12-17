@@ -1,5 +1,5 @@
 /**
- * The app's design constants: color schemes, font families, and the spacing
+ * The app's design constants: colors, font families, and the spacing
  * scale. These are duplicated verbatim in @miraiconcepts/components, which this
  * app does not consume yet — keep them in step until it does.
  */
@@ -10,32 +10,28 @@ import { Platform } from 'react-native';
 
 import type { ColorValue, TextStyle } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#15141A',
-    background: '#FFFFFF',
-    /** Chrome and cards: the rail, the bars, a text card. */
-    backgroundElement: '#F4F4F7',
-    /** A step further: hover, key caps, the canvas's dots. */
-    backgroundSelected: '#E6E7EC',
-    /** Hairlines: dividers, and the edge of a card or a photo. */
-    border: '#E1E2E8',
-    textSecondary: '#60646C',
-    /** Tappable text (Firefox brand blue; lightened in dark for legibility). */
-    link: '#0060E0',
-  },
-  dark: {
-    text: '#F4F4F6',
-    background: '#1C1B22',
-    backgroundElement: '#26252E',
-    backgroundSelected: '#35343F',
-    border: '#34333D',
-    textSecondary: '#A8ABB3',
-    link: '#5B9DFF',
-  },
+/** The app is dark, whatever the device is set to. */
+export const theme = {
+  text: '#F4F4F6',
+  /** Also in global.css and the web manifest, for before the app is there. */
+  background: '#1E1D24',
+  /** Around the page, and darker: the rail and the bar. */
+  frame: '#15141A',
+  /** On the page: a text card, menus, small controls. */
+  backgroundElement: '#292831',
+  /** A step further: hover, key caps. */
+  backgroundSelected: '#35343F',
+  /** Hairlines: dividers, and the edge of a card or a photo. */
+  border: '#373641',
+  /** The canvas's squared paper, where every fourth line is the stronger one. */
+  grid: '#25242C',
+  gridStrong: '#2E2D37',
+  textSecondary: '#A8ABB3',
+  /** Tappable text: Firefox's brand blue, lightened to be legible. */
+  link: '#5B9DFF',
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type ThemeColor = keyof typeof theme;
 
 /**
  * The app's one typeface: Ioskeley Mono (Semi-Condensed, Latin), as on the
@@ -83,7 +79,7 @@ export const Spacing = {
 // Firefox brand palette (brandcolorcode.com/firefox): orange #FFBD4F,
 // blue #0060E0, yellow #FFEA7F, red #FF505F, pink #E11586, purple #B933E1.
 export const AccentColor = '#FFBD4F';
-/** Text/icons on an accent-colored surface, in both schemes — dark ink, since
+/** Text/icons on an accent-colored surface — dark ink, since
  * the Firefox orange is too light for white to stay readable on it. */
 export const OnAccentColor = '#000000';
 /** Destructive actions (Delete). The palette's red, as in hitome. */
@@ -92,5 +88,3 @@ export const DangerColor = '#FF505F';
 export const AccentTint = 'rgba(255,189,79,0.3)';
 /** Where a picture will be, until it has loaded. */
 export const PlaceholderColor = 'rgba(128,128,128,0.15)';
-/** Behind a dialog. */
-export const ScrimColor = 'rgba(0,0,0,0.5)';

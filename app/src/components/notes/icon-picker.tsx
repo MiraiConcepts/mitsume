@@ -1,146 +1,133 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
-  BackHandler,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LeafIcon } from '@/components/icons';
+import { LeafIcon, SearchIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
-import { ThemedView } from '@/components/themed-view';
-import { LeafIconBodies } from '@/constants/icon-paths';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
-
-import { RAIL } from './leaf-bar';
+import { ThemedText } from '@/components/themed-text';
+import { AccentColor, FontFamily, Spacing, theme } from '@/constants/theme';
+import { searchIcons } from '@/notes/icon-search';
 
 import type { LeafIconName } from '@/constants/icon-paths';
+import type { Room } from './rail-popover';
+import type { TextStyle } from 'react-native';
 
-const ICONS = Object.keys(LeafIconBodies) as LeafIconName[];
 const CELL = 48;
 const COLUMNS = 6;
 const PADDING = Spacing.two;
 /** Part of a row shows at the end, so you can tell there are more. */
 const ROWS = 7.6;
-/** Between it and the rail, and the least to the edges. */
-const GAP = Spacing.two;
+const SEARCH = 48;
 
 /**
- * The icons for a new leaf, beside the + they came from: picking one makes
- * the leaf, and a press anywhere else, Esc or Android's back closes them. It
- * fills what it is put in, which starts at the window's top left.
+ * The icons a leaf can have, in a RailPopover, with a search: Enter picks the
+ * first it finds.
  */
 export function IconPicker({
-  at,
+  room,
+  current,
   onPick,
-  onClose,
 }: {
-  /** How far down the + is. */
-  at: number;
+  room: Room;
+  /** The one it has now. */
+  current?: string;
   onPick: (icon: LeafIconName) => void;
-  onClose: () => void;
 }) {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
-  const [area, setArea] = useState<{ width: number; height: number } | null>(
-    null
+  const columns = Math.min(
+    COLUMNS,
+    Math.floor((room.width - 2 * PADDING) / CELL)
   );
-
-  useEffect(() => {
-    if (Platform.OS !== 'web') {
-      const back = BackHandler.addEventListener('hardwareBackPress', () => {
-        onClose();
-        return true;
-      });
-      return () => back.remove();
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // Not also for whatever is selected underneath.
-      e.stopPropagation();
-      onClose();
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose]);
-
-  const left = RAIL + insets.left + GAP;
-  const highest = insets.top + GAP;
-  const frame = 2 * (PADDING + StyleSheet.hairlineWidth);
-  const place = area && {
-    columns: Math.min(
-      COLUMNS,
-      Math.floor((area.width - left - insets.right - GAP - frame) / CELL)
-    ),
-    height: Math.min(ROWS * CELL + PADDING, area.height - highest - GAP),
-  };
-
+  const [query, setQuery] = useState('');
+  const found = searchIcons(query);
   return (
-    <View
-      style={styles.over}
-      onLayout={(e) => setArea(e.nativeEvent.layout)}
-      accessibilityViewIsModal
-    >
-      <Pressable
-        accessibilityLabel="Close"
-        onPress={onClose}
-        focusable={false}
-        style={StyleSheet.absoluteFill}
-      />
-      {area && place && (
-        <ThemedView
-          type="backgroundElement"
-          style={[
-            styles.card,
-            {
-              borderColor: theme.border,
-              left,
-              // Level with the +, unless that is too far down.
-              top: Math.max(
-                highest,
-                Math.min(at, area.height - place.height - GAP)
-              ),
-              width: place.columns * CELL + frame,
-              height: place.height,
-            },
-          ]}
-        >
-          <ScrollView
-            contentContainerStyle={styles.grid}
-            keyboardShouldPersistTaps="handled"
+    <View style={{ width: columns * CELL + 2 * PADDING }}>
+      <View style={styles.search}>
+        <SearchIcon size={20} color={theme.textSecondary} />
+        <TextInput
+          accessibilityLabel="Search icons"
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={() => {
+            if (query.trim() && found[0]) onPick(found[0]);
+          }}
+          placeholder="Search"
+          placeholderTextColor={theme.textSecondary}
+          selectionColor={AccentColor}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="done"
+          // A phone's keyboard would cover the icons before you've seen them.
+          autoFocus={Platform.OS === 'web'}
+          style={styles.field}
+        />
+      </View>
+      <ScrollView
+        // As tall whatever is found, so it doesn't jump about as you type.
+        style={{
+          height: Math.min(ROWS * CELL + PADDING, room.height - SEARCH),
+          flexGrow: 0,
+        }}
+        contentContainerStyle={styles.grid}
+        keyboardShouldPersistTaps="handled"
+      >
+        {found.length === 0 && (
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            style={styles.none}
           >
-            {ICONS.map((name) => (
-              <Tap
-                key={name}
-                accessibilityLabel={name}
-                onPress={() => onPick(name)}
-                style={styles.cell}
-              >
-                <LeafIcon name={name} size={28} color={theme.text} />
-              </Tap>
-            ))}
-          </ScrollView>
-        </ThemedView>
-      )}
+            No icon for that
+          </ThemedText>
+        )}
+        {found.map((name) => (
+          <Tap
+            key={name}
+            accessibilityLabel={name}
+            onPress={() => onPick(name)}
+            style={styles.cell}
+          >
+            <LeafIcon
+              name={name}
+              size={28}
+              color={name === current ? AccentColor : theme.text}
+            />
+          </Tap>
+        ))}
+      </ScrollView>
     </View>
   );
 }
 
+const webField = Platform.select({
+  web: { outlineStyle: 'none' } as unknown as TextStyle,
+});
+
 const styles = StyleSheet.create({
-  over: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 1,
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    height: SEARCH,
+    paddingHorizontal: Spacing.three,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.border,
   },
-  card: {
-    position: 'absolute',
-    borderRadius: Spacing.one,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-    boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
+  field: {
+    flex: 1,
+    height: '100%',
+    padding: 0,
+    color: theme.text,
+    fontFamily: FontFamily,
+    fontSize: 16,
+    ...webField,
+  },
+  none: {
+    padding: Spacing.two,
   },
   grid: {
     flexDirection: 'row',

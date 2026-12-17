@@ -1,6 +1,17 @@
 import { parseInline, parseMarkdown, toggleTask } from './markdown';
 
 describe('parseMarkdown', () => {
+  it('reads quotes', () => {
+    expect(parseMarkdown('> Quiet *work*\n>')).toEqual([
+      {
+        kind: 'quote',
+        line: 0,
+        inline: [{ text: 'Quiet ' }, { text: 'work', italic: true }],
+      },
+      { kind: 'quote', line: 1, inline: [] },
+    ]);
+  });
+
   it('reads headings, tasks, lists and paragraphs line by line', () => {
     const blocks = parseMarkdown(
       '# Trip\n- [ ] Singapore\n- [x] Tokyo\n- bag\n2. passport\n\nplain'

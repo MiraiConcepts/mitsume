@@ -3,8 +3,7 @@ import { useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 import { useLinkPreview } from '@/notes/link-preview';
 import { videoOf } from '@/notes/links';
 import { thumbnailUrl, useVideoTitle } from '@/notes/youtube';
@@ -46,7 +45,6 @@ export function LinkFrame({
   selected: boolean;
   children: (framed: boolean) => ReactNode;
 }) {
-  const theme = useTheme();
   const page = usePage(url);
   const [broken, setBroken] = useState<string | null>(null);
   const image = page?.image && page.image !== broken ? page.image : null;

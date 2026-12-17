@@ -2,10 +2,10 @@ import { StyleSheet, View } from 'react-native';
 
 import { CanvasIcon, NotesIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
-import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { AccentColor, OnAccentColor, Spacing, theme } from '@/constants/theme';
 
-import type { LeafView } from '@/notes/viewport-memory';
+/** Which half of a leaf a narrow screen shows: one at a time. */
+export type LeafView = 'notes' | 'canvas';
 
 const VIEWS = [
   { view: 'notes', label: 'Notes', Icon: NotesIcon },
@@ -23,11 +23,10 @@ export function ViewSwitch({
   view: LeafView;
   onView: (view: LeafView) => void;
 }) {
-  const theme = useTheme();
   return (
     <View
       accessibilityRole="tablist"
-      style={[styles.track, { backgroundColor: theme.backgroundSelected }]}
+      style={[styles.track, { backgroundColor: theme.backgroundElement }]}
     >
       {VIEWS.map(({ view, label, Icon }) => {
         const on = view === current;
@@ -36,7 +35,7 @@ export function ViewSwitch({
             key={view}
             accessibilityRole="tab"
             accessibilityLabel={label}
-            accessibilityState={{ selected: on }}
+            aria-selected={on}
             onPress={() => onView(view)}
             hover={false}
             // The track is slim; the bar around it is free to take.

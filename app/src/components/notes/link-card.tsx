@@ -5,8 +5,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { LinkIcon } from '@/components/icons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 import { useLinkPreview } from '@/notes/link-preview';
 import { addressOf, siteOf } from '@/notes/links';
 
@@ -36,7 +35,6 @@ export function LinkCard({
   onFit?: (height: number) => void;
   onOpen: (url: string) => void;
 }) {
-  const theme = useTheme();
   const preview = useLinkPreview(url);
   const [broken, setBroken] = useState<string | null>(null);
   const image = preview?.image !== broken ? preview?.image : null;

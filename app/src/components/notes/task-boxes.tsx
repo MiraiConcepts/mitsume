@@ -1,8 +1,9 @@
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Tap } from '@/components/tap';
-import { Spacing } from '@/constants/theme';
+import { Spacing, theme } from '@/constants/theme';
 import { showBoxes, taskLines } from '@/notes/text-edit';
+import { useSettings } from '@/settings/settings';
 
 import { TaskMark } from './task-mark';
 
@@ -20,14 +21,19 @@ export function TaskBoxes({
   text,
   style,
   size = SIZE,
+  background,
   onToggle,
 }: {
   text: string;
   /** The field's own, so that the lines wrap alike. */
   style: StyleProp<TextStyle>;
   size?: number;
+  /** What the note is on, to fade what is done into. */
+  background: string;
   onToggle: (line: number) => void;
 }) {
+  const { textSecondary } = theme;
+  const { crossOut } = useSettings();
   const lines = taskLines(text);
   if (lines.length === 0) return null;
   return (
@@ -38,6 +44,15 @@ export function TaskBoxes({
             {/* An empty line is as tall as any. */}
             {showBoxes(line) || ' '}
           </Text>
+          {task?.checked && crossOut && (
+            <View style={styles.done}>
+              <View style={[styles.fade, { backgroundColor: background }]} />
+              <Text {...unseen} style={[style, { color: textSecondary }]}>
+                {showBoxes(line).slice(0, line.length - task.label.length)}
+                <Text style={styles.crossed}>{task.label}</Text>
+              </Text>
+            </View>
+          )}
           {task && (
             <View style={styles.marker}>
               {task.indent !== '' && (
@@ -99,6 +114,20 @@ const styles = StyleSheet.create({
     opacity: 0,
     pointerEvents: 'none',
     userSelect: 'none',
+  },
+  // Over the field's own words, which can't be struck through there.
+  done: {
+    ...StyleSheet.absoluteFill,
+    pointerEvents: 'none',
+    userSelect: 'none',
+  },
+  // Not all the way, or it would hide the caret and what is selected.
+  fade: {
+    ...StyleSheet.absoluteFill,
+    opacity: 0.6,
+  },
+  crossed: {
+    textDecorationLine: 'line-through',
   },
   marker: {
     position: 'absolute',

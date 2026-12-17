@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet } from 'react-native';
 
-import { useTheme } from '@/hooks/use-theme';
+import { theme } from '@/constants/theme';
 
 import type { Ref } from 'react';
 import type { PressableProps, StyleProp, View, ViewStyle } from 'react-native';
@@ -19,7 +19,6 @@ export function Tap({
   hover?: boolean;
   ref?: Ref<View>;
 }) {
-  const theme = useTheme();
   return (
     <Pressable
       accessibilityRole="button"

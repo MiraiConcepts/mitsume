@@ -6,3 +6,10 @@
     Liberation Mono, monospace, Apple Color Emoji, Segoe UI Emoji,
     Segoe UI Symbol, Noto Color Emoji;
 }
+
+/* Dark from the first paint on, the browser's own parts included. */
+html,
+body {
+  color-scheme: dark;
+  background-color: #1e1d24;
+}

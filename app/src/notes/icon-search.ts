@@ -1,0 +1,85 @@
+import { LeafIconBodies } from '@/constants/icon-paths';
+
+import type { LeafIconName } from '@/constants/icon-paths';
+
+const ICONS = Object.keys(LeafIconBodies) as LeafIconName[];
+
+/** What else you might call each icon, or use it for. */
+const WORDS: Record<LeafIconName, string> = {
+  book: 'read reading notes novel library diary journal',
+  heart: 'love favourite favorite like relationship date',
+  cart: 'shopping shop buy groceries store market',
+  home: 'house flat apartment family renovation rent',
+  image: 'photo picture art gallery',
+  music: 'song sound playlist concert guitar band',
+  chart: 'pie graph data stats budget report',
+  idea: 'light bulb lamp inspiration think brainstorm',
+  star: 'favourite favorite best wish rating',
+  gift: 'present birthday christmas party',
+  wallet: 'money finance budget bank pay',
+  camera: 'photo photography picture film',
+  work: 'briefcase job office business career',
+  school: 'study learn education course university class graduation',
+  pencil: 'write edit draw draft writing',
+  bookmark: 'save later read saved',
+  list: 'todo tasks checklist to-do check',
+  calendar: 'date plan schedule event month appointment',
+  clock: 'time hour later reminder alarm',
+  mail: 'email letter post inbox',
+  message: 'chat talk comment conversation text',
+  phone: 'call mobile contact number',
+  people: 'users friends family team group contacts',
+  key: 'password lock security login access',
+  flag: 'goal country milestone report',
+  trophy: 'win award goal prize achievement',
+  cash: 'money finance salary pay bills savings',
+  package: 'box parcel delivery order moving shipping',
+  plane: 'travel flight trip holiday vacation airport',
+  place: 'map pin location address visit',
+  world: 'globe earth travel web internet language',
+  car: 'drive vehicle road transport auto',
+  bike: 'cycle cycling bicycle ride sport',
+  beach: 'holiday vacation sea summer umbrella swim travel',
+  mountain: 'hike hiking climb nature outdoors ski',
+  coffee: 'tea drink cafe cup break',
+  food: 'eat restaurant recipe cooking dinner lunch kitchen fork',
+  gym: 'fitness workout weights exercise sport dumbbell',
+  run: 'running jog fitness exercise sport marathon',
+  ball: 'football soccer sport game',
+  health: 'doctor medical hospital medicine physio stethoscope',
+  bed: 'sleep hotel rest bedroom night',
+  shirt: 'clothes fashion wardrobe laundry outfit',
+  tool: 'wrench fix repair diy settings spanner maintenance',
+  code: 'programming developer software dev tech',
+  laptop: 'computer tech work pc',
+  game: 'gaming controller play console video',
+  headphones: 'audio podcast music listen',
+  movie: 'film cinema tv show series watch video',
+  palette: 'art paint design colour color creative',
+  printer: 'print 3d paper',
+  plant: 'garden nature leaf flower lotus wellness',
+  paw: 'pet animal dog cat vet',
+  cat: 'pet animal kitten',
+  dog: 'pet animal puppy',
+  sun: 'weather summer day morning',
+  moon: 'night sleep evening dream',
+  cloud: 'weather sky rain storage',
+  fire: 'flame hot streak urgent',
+  bolt: 'lightning energy power electric fast',
+};
+
+/**
+ * The icons that fit what you typed: each word of it has to start one of the
+ * icon's. Those called that come before those only meant by it.
+ */
+export function searchIcons(query: string): LeafIconName[] {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const fits = (words: string[]) =>
+    terms.every((term) => words.some((word) => word.startsWith(term)));
+  const called = ICONS.filter((name) => fits([name]));
+  const meant = ICONS.filter(
+    (name) =>
+      !called.includes(name) && fits([name, ...WORDS[name].split(/[ -]/)])
+  );
+  return [...called, ...meant];
+}

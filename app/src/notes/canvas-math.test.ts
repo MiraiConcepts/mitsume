@@ -1,31 +1,35 @@
 import {
-  boundsOf,
-  inView,
   CENTER_SLOT,
   DECAY_DECELERATION,
   FIT_MARGIN,
   FOCUS_MARGIN,
+  FOCUS_ZOOM_MAX,
   GRID,
   HOME_ZOOM,
+  LONG_WIDTH,
+  SLOT,
+  WIDE,
   ZOOM_MAX,
   ZOOM_MIN,
+  boundsOf,
   chooseFocusTarget,
   clampZoom,
   enlargeCard,
   fitCamera,
   focusCamera,
-  FOCUS_ZOOM_MAX,
   growCard,
+  inView,
   placeInRings,
   placePhotos,
   projectDecay,
   resizeRect,
   resizeRectFree,
   ringSlots,
-  WIDE,
   screenToWorld,
   snap,
   snapSize,
+  tallest,
+  textCardSize,
   worldToScreen,
   zoomAtPoint,
   zoomPercent,
@@ -501,5 +505,23 @@ describe('enlargeCard', () => {
     expect(others.some((other) => hits(rect, other))).toBe(false);
     expect(snap(rect.x)).toBe(rect.x);
     expect(snap(rect.y)).toBe(rect.y);
+  });
+});
+
+describe('textCardSize', () => {
+  it('shows all of a note that fits', () => {
+    expect(textCardSize(SLOT, 320)).toEqual({ w: SLOT, h: 320 });
+    expect(textCardSize(SLOT, 3 * SLOT)).toEqual({ w: SLOT, h: 3 * SLOT });
+  });
+
+  it('widens a long one, then stops it', () => {
+    const { w } = textCardSize(SLOT, 5000);
+    expect(w).toBe(LONG_WIDTH);
+    expect(textCardSize(w, 2500)).toEqual({ w, h: 2 * w });
+    expect(textCardSize(w, 640)).toEqual({ w, h: 640 });
+  });
+
+  it('leaves a width you chose', () => {
+    expect(textCardSize(320, 5000)).toEqual({ w: 320, h: tallest(320) });
   });
 });

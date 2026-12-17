@@ -6,7 +6,7 @@ import Svg, { Line } from 'react-native-svg';
 import { AlertIcon, CheckIcon, TrashIcon, UndoIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
-import { AccentColor, Colors, DangerColor, Spacing } from '@/constants/theme';
+import { AccentColor, theme, DangerColor, Spacing } from '@/constants/theme';
 import {
   currentToast,
   dismissToast,
@@ -154,7 +154,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     paddingTop: DOTTED,
-    backgroundColor: Colors.dark.backgroundSelected,
+    backgroundColor: theme.backgroundSelected,
   },
   top: {
     position: 'absolute',
@@ -172,7 +172,7 @@ const styles = StyleSheet.create({
     padding: Spacing.three - Spacing.one,
   },
   message: {
-    color: Colors.dark.text,
+    color: theme.text,
     flexShrink: 1,
   },
   rule: {

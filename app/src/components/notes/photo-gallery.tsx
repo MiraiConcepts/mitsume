@@ -2,8 +2,7 @@ import { Image } from 'expo-image';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { PlaceholderColor, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 import { masonry } from '@/notes/masonry';
 import { isFileItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
@@ -14,7 +13,7 @@ import { SelectedEdge } from './selected-edge';
 import type { ImageItem } from '@/notes/types';
 
 /** However few photos there are, so one tall one can't fill the notes. */
-const COLUMNS = 3;
+const COLUMNS = 2;
 /** Longer ones (a screenshot of a whole page) show their top. */
 const TALLEST = 2;
 
@@ -25,17 +24,20 @@ const sizeOf = ({ displayW: w, displayH: h }: ImageItem) => ({
 
 /**
  * The photos of a section of the notes, side by side: small, as each is on
- * the canvas too. Pressing one shows it there. Attached files follow them,
- * each in a row of its own; pressing one opens it.
+ * the canvas too. Pressing one shows it there or, on a phone, full screen.
+ * Attached files follow them, each in a row of its own; pressing one opens it.
  */
 export function PhotoGallery({
   photos,
   selectedId,
+  onCanvas,
   onPress,
   register,
 }: {
   photos: ImageItem[];
   selectedId: string | null;
+  /** Pressing one shows it on the canvas, not over the whole screen. */
+  onCanvas: boolean;
   onPress: (id: string) => void;
   /** Hears each photo's view, to scroll to it. */
   register: (id: string, view: View | null) => void;
@@ -55,6 +57,7 @@ export function PhotoGallery({
                   key={photo.id}
                   photo={photo}
                   selected={photo.id === selectedId}
+                  label={onCanvas ? 'Photo, show on the canvas' : 'Photo, open'}
                   onPress={() => onPress(photo.id)}
                   register={(view) => register(photo.id, view)}
                 />
@@ -79,22 +82,24 @@ export function PhotoGallery({
 function Photo({
   photo,
   selected,
+  label,
   onPress,
   register,
 }: {
   photo: ImageItem;
   selected: boolean;
+  label: string;
   onPress: () => void;
   register: (view: View | null) => void;
 }) {
   const url = useBlobUrl(photo.displayHash);
-  const { border } = useTheme();
+  const { border } = theme;
   const { w, h } = sizeOf(photo);
   return (
     <Pressable
       ref={register}
       accessibilityRole="imagebutton"
-      accessibilityLabel="Photo, show on the canvas"
+      accessibilityLabel={label}
       onPress={onPress}
       // Keyboard focus belongs to the note fields.
       focusable={false}
@@ -131,7 +136,7 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.one,
     // So a pale one still has an edge on a pale page.
     borderWidth: StyleSheet.hairlineWidth,
-    // Until it has loaded.
-    backgroundColor: PlaceholderColor,
+    // Until it has loaded, and behind a see-through one.
+    backgroundColor: theme.backgroundElement,
   },
 });

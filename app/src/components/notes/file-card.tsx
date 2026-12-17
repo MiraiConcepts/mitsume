@@ -3,8 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { FileIcon } from '@/components/icons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Spacing, theme } from '@/constants/theme';
 import { aboutFile } from '@/notes/files';
 import { openFile } from '@/notes/open-file';
 import { showToast } from '@/utils/toast';
@@ -32,7 +31,6 @@ export function FileRow({
   onPress: () => void;
   register: (view: View | null) => void;
 }) {
-  const theme = useTheme();
   return (
     <Pressable
       ref={register}
@@ -68,7 +66,6 @@ export function FileCard({
   file: FileItem;
   onOpen: () => void;
 }) {
-  const theme = useTheme();
   return (
     <ThemedView
       type="backgroundElement"
@@ -83,7 +80,6 @@ export function FileCard({
 }
 
 function Words({ file, onOpen }: { file: FileItem; onOpen?: () => void }) {
-  const theme = useTheme();
   return (
     <View style={styles.words}>
       <ThemedText

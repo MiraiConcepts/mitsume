@@ -1,16 +1,19 @@
 import '@/polyfills';
 
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Slot, ThemeProvider } from 'expo-router';
-import { StyleSheet, useColorScheme } from 'react-native';
+import { DarkTheme, Slot, ThemeProvider } from 'expo-router';
+import { LogBox, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { BootScreen } from '@/components/boot-screen';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { useSilentReload } from '@/hooks/use-silent-reload';
 
+// Ours come with a toast of their own; a development build's banner for them
+// would only cover the bar at the foot. They are still logged.
+LogBox.ignoreLogs([/^mitsume:/]);
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   // Web loads the font at runtime (@font-face injection); native embeds it via
   // the expo-font config plugin.
   const [fontsLoaded, fontError] = useFonts({
@@ -27,7 +30,7 @@ export default function RootLayout() {
     // Required by react-native-gesture-handler (canvas pan/pinch) on every
     // platform, web included — gestures aren't recognized outside this view.
     <GestureHandlerRootView style={styles.root}>
-      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <ThemeProvider value={DarkTheme}>
         {ready ? <Slot /> : <BootScreen />}
       </ThemeProvider>
     </GestureHandlerRootView>
