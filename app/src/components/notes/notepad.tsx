@@ -14,7 +14,6 @@ import { ThemedView } from '@/components/themed-view';
 import { AccentTint, FontFamily, Spacing, theme } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
-import { noteLook } from '@/notes/note-look';
 import { textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
@@ -36,7 +35,7 @@ import { NoteInput } from './note-input';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
 import { SectionTools } from './section-tools';
-import { NoteLook, noCaret, undrawn } from './note-look';
+import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
 import { usePhotoSpot } from './use-photo-spot';
 import { usePasteLinks } from './use-paste-link';
@@ -881,11 +880,6 @@ function TextChunk({
   // Without the blank lines a link can have around it: its field is one line
   // in its card, and would show one of those. In it they go for good.
   const text = link && !focused ? link : item.text;
-  const look = useMemo(() => noteLook(text), [text]);
-  const [caret, setCaretAt] = useState<{ start: number; end: number } | null>(
-    null
-  );
-  const [ownCaret, setOwnCaret] = useState(false);
   const toggle = (line: number) => {
     const next = toggleTask(item.text, line);
     const input = field.current;
@@ -908,11 +902,10 @@ function TextChunk({
             value={text}
             onChangeText={onChange}
             onKeyPress={onKeyPress}
-            onCaret={(now) => {
-              onCaret(now);
-              setCaretAt(now);
-            }}
-            caretHidden={ownCaret}
+            onCaret={onCaret}
+            // The address in a link's card is no Markdown.
+            plain={framed}
+            margin
             onFocus={() => {
               if (text !== item.text) onChange(text);
               setFocused(true);
@@ -923,7 +916,7 @@ function TextChunk({
               onBlur();
             }}
             multiline
-            // As NoteLook lays it out.
+            // As TaskBoxes lays it out.
             textBreakStrategy="simple"
             onContentSizeChange={
               Platform.OS === 'android'
@@ -947,20 +940,15 @@ function TextChunk({
             style={[
               ...style,
               { minHeight: lines * size.line * fontScale },
-              !framed && look.drawn && undrawn,
-              ownCaret && noCaret,
               framed && [styles.address, { color: placeholderColor }],
               framed && !focused && styles.addressAtRest,
             ]}
           />
           {!framed && (
-            <NoteLook
-              look={look}
-              field={field}
-              caret={focused ? caret : null}
-              onOwnCaret={setOwnCaret}
+            <TaskBoxes
               size={size.box}
-              margin
+              background={theme.background}
+              text={text}
               style={style}
               onToggle={toggle}
             />

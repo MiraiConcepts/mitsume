@@ -11,7 +11,6 @@ import {
 
 import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
-import { useCopyBoxes } from './use-copy-boxes';
 import { caretOf, setCaret } from './field-caret';
 
 import type { Selection } from '@/notes/text-edit';
@@ -22,7 +21,7 @@ import type { TextInputProps } from 'react-native';
  * The text field every note is typed in, in the notes and on a card. It adds
  * what typing a note needs on top of a plain field: lists that continue on
  * Enter, `[]` + Space for a task box, and the keyboard shortcuts. `value` is
- * the note's Markdown; in the field its task boxes are blank, for NoteLook
+ * the note's Markdown; in the field its task boxes are blank, for TaskBoxes
  * to draw over, and every position is the same in both.
  */
 export function NoteInput({
@@ -31,6 +30,9 @@ export function NoteInput({
   onChangeText,
   onKeyPress,
   onCaret,
+  plain: _plain,
+  margin: _margin,
+  onContentHeight: _onContentHeight,
   onFocus,
   onBlur,
   ...props
@@ -40,6 +42,12 @@ export function NoteInput({
   onChangeText: (text: string) => void;
   /** Where the caret is now; on web along with the text typed there. */
   onCaret: (caret: Selection) => void;
+  /** For the web's editor (note-input.web.tsx): no Markdown in it. */
+  plain?: boolean;
+  /** There: room left of the text for a quote's bar. */
+  margin?: boolean;
+  /** There: how high its text is, whenever that changes. */
+  onContentHeight?: (height: number) => void;
 }) {
   const hub = useEditorHub();
   const field = useRef<TextInput>(null);
@@ -99,7 +107,6 @@ export function NoteInput({
       setCaret(field.current, lost.current.start, lost.current.end);
     lost.current = null;
   });
-  useCopyBoxes(field, () => live.current.value);
   const onChange = (typed: string) => {
     const next = readBoxes(value, typed);
     const assisted =

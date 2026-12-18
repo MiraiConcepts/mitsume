@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Linking } from 'react-native';
 
+import { fieldOf } from '@/editor/field';
 import { linkAt } from '@/notes/links';
 
 import type { EditorHub } from './editor-hub';
@@ -55,10 +56,10 @@ export function useShortcuts(hub: EditorHub): void {
     };
     const onClick = (e: MouseEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey;
-      if (!mod || !hub.typing() || !(e.target instanceof HTMLTextAreaElement))
-        return;
+      const field = mod && hub.typing() ? fieldOf(e.target) : null;
+      if (!field) return;
       // The click has put the caret where it landed.
-      const url = linkAt(e.target.value, e.target.selectionStart);
+      const url = linkAt(field.value, field.selectionStart);
       if (url) void Linking.openURL(url);
     };
     document.addEventListener('keydown', onKeyDown, true);

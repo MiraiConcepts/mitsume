@@ -42,9 +42,12 @@ export function usePasteImages(
       const place = files.length > 0 ? begin() : null;
       if (!place) return;
       e.preventDefault();
+      // Not for the editor too, which would write what the photo is called.
+      e.stopPropagation();
       void placeReady(place, files, ingestFile);
     };
-    document.addEventListener('paste', onPaste);
-    return () => document.removeEventListener('paste', onPaste);
+    // On the way down: an editor takes a paste for itself.
+    document.addEventListener('paste', onPaste, true);
+    return () => document.removeEventListener('paste', onPaste, true);
   }, [begin, scope]);
 }

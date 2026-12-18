@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import { fieldOf } from '@/editor/field';
+
 import type { Half, SelectAll } from './use-select-all';
 
 export type { Half, SelectAll };
@@ -31,7 +33,7 @@ export function useSelectAll(options: SelectAll): void {
         return;
       const key = e.key.toLowerCase();
       const mod = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
-      const field = e.target instanceof HTMLTextAreaElement ? e.target : null;
+      const field = fieldOf(e.target);
       const take = () => {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -44,7 +46,7 @@ export function useSelectAll(options: SelectAll): void {
           field.selectionEnd - field.selectionStart < field.value.length
         )
           return field.select();
-        const half = field ? halfOf(field) : current();
+        const half = field ? halfOf(e.target) : current();
         onSelect(half);
         return field?.blur();
       }

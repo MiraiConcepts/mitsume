@@ -31,7 +31,6 @@ import {
 } from '@/notes/fit-text';
 import { soleLink, videoOf } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
-import { noteLook } from '@/notes/note-look';
 import { showBoxes } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
@@ -44,12 +43,11 @@ import { caretOf, setCaret } from './field-caret';
 import { FileCard, openOrSay } from './file-card';
 import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
-import { NoteLook, noCaret, undrawn } from './note-look';
+import { TaskBoxes } from './task-boxes';
 import { cardMark } from './use-photo-menu';
 import { VideoCard } from './video-card';
 
 import type { Rect } from '@/notes/canvas-math';
-import type { Selection } from '@/notes/text-edit';
 import type { CanvasItem as CanvasItemData } from '@/notes/types';
 import type { SettleRect } from './settle';
 import type { SharedValue } from 'react-native-reanimated';
@@ -313,17 +311,20 @@ function TextCard({
     >
       {editing ? (
         <>
-          <Text
-            aria-hidden
-            style={[styles.text, styles.hidden]}
-            onLayout={measure}
-          >
-            {/* A trailing newline needs something after it to take a line. */}
-            {`${showBoxes(text)}\u200b`}
-          </Text>
+          {Platform.OS !== 'web' && (
+            <Text
+              aria-hidden
+              style={[styles.text, styles.hidden]}
+              onLayout={measure}
+            >
+              {/* A trailing newline needs something after it to take a line. */}
+              {`${showBoxes(text)}\u200b`}
+            </Text>
+          )}
           <CardEditor
             text={text}
             color={theme.text}
+            onHeight={(h) => setLaid({ width, height: h })}
             onEdit={onEdit}
             onEditEnd={onEditEnd}
           />
@@ -377,22 +378,24 @@ function TextCard({
   );
 }
 
+const ignore = () => {};
+
 /** The raw note in a text box over the card; Esc leaves. */
 function CardEditor({
   text,
   color,
+  onHeight,
   onEdit,
   onEditEnd,
 }: {
   text: string;
   color: string;
+  /** On web, where the editor says how high the note is as it shows it. */
+  onHeight?: (height: number) => void;
   onEdit: (text: string) => void;
   onEditEnd: () => void;
 }) {
   const field = useRef<TextInput>(null);
-  const look = useMemo(() => noteLook(text), [text]);
-  const [caretAt, setCaretAt] = useState<Selection | null>(null);
-  const [ownCaret, setOwnCaret] = useState(false);
   // As if typed, so the caret stays where it is.
   const toggle = (line: number) => {
     const next = toggleTask(text, line);
@@ -416,8 +419,8 @@ function CardEditor({
         value={text}
         onChangeText={onEdit}
         onBlur={onEditEnd}
-        onCaret={setCaretAt}
-        caretHidden={ownCaret}
+        onCaret={ignore}
+        onContentHeight={onHeight}
         onKeyPress={(e) => {
           if (e.nativeEvent.key === 'Escape') field.current?.blur();
         }}
@@ -425,21 +428,13 @@ function CardEditor({
         scrollEnabled={false}
         textAlignVertical="top"
         textBreakStrategy="simple"
-        style={[
-          styles.text,
-          styles.field,
-          { color },
-          look.drawn && undrawn,
-          ownCaret && noCaret,
-        ]}
+        style={[styles.text, styles.field, { color }]}
       />
-      <NoteLook
-        look={look}
-        field={field}
-        caret={caretAt}
-        onOwnCaret={setOwnCaret}
-        style={[styles.text, { color }]}
+      <TaskBoxes
+        text={text}
+        style={styles.text}
         size={TASK_SIZE}
+        background={theme.backgroundElement}
         onToggle={toggle}
       />
     </View>
