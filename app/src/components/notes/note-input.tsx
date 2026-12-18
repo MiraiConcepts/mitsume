@@ -12,6 +12,7 @@ import {
 import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
 import { caretOf, setCaret } from './field-caret';
+import { NativeNote } from './native-note';
 
 import type { Selection } from '@/notes/text-edit';
 import type { Ref } from 'react';
@@ -25,6 +26,16 @@ import type { TextInputProps } from 'react-native';
  * to draw over, and every position is the same in both.
  */
 export function NoteInput({
+  native,
+  ...props
+}: Parameters<typeof PlainInput>[0] & {
+  /** In Android's own field, with the Markdown drawn (see NativeNote). */
+  native?: boolean;
+}) {
+  return native ? <NativeNote {...props} /> : <PlainInput {...props} />;
+}
+
+function PlainInput({
   ref,
   value,
   onChangeText,

@@ -181,3 +181,88 @@ Checked by hand in a browser: typing, `---`, arrows and Backspace across
 chunks, task boxes, mod+K, pasting links, editing on a card, mod+A twice,
 undo. Unit tests for the look. **The browser tests still type into
 `textarea` and fail until step 3.**
+
+**Step 4 (2026-12-18): the WebView editor on the phone, and what else exists.**
+Tried on the phone (`src/editor/phone-lab.tsx`, `/lab` in a dev build): the
+text comes out right, but going to the next line after a heading is slow and
+it "feels funky". Three research passes then:
+
+- Apps that hide Markdown signs on Android (Obsidian, Joplin, Notion) all use
+  a web editor in a WebView and live with recurring keyboard bugs, mostly on
+  headings, lists and boxes. Native ones (Markor, Expensify) keep signs
+  visible and style them; typing is native.
+- CodeMirror in a WebView can be tuned to "Obsidian-level" (don't restyle
+  while the keyboard composes, keep the active line raw, fewer bridge
+  messages, try `EditorView.EDIT_CONTEXT = false`, judge in a release build),
+  but never to the feel of a native field.
+- Native options: `@expensify/react-native-live-markdown` (real EditText +
+  spans, keeps our `value` string; one heading size, signs dimmed not hidden,
+  no list or task types; New Architecture, RN 0.80–0.88, needs
+  `react-native-worklets`); a custom Expo module around EditText (all we want,
+  1 to 3 weeks; Markwon's editor as reference); Software Mansion's
+  enriched-markdown input (uncontrolled, rewrites the Markdown: poor fit).
+
+Step 5 as planned (one WebView for a leaf's notes) is **on hold** until the
+choice below is made.
+
+**Native test (2026-12-18): `@expensify/react-native-live-markdown` 0.1.381 on
+the phone** (`src/editor/native-lab.tsx`, parser `notes/markdown-ranges.ts`).
+Typing is native and the styling is right, but:
+
+- A custom `lineHeight` on the field breaks it: text is drawn above where the
+  box was measured (over what is before it). Without it, lines are Android's
+  own, tighter than the notes'.
+- **It flickers.** With a heading and an empty line after it, the heading
+  jumps down for single frames and back, a few times a second (seen frame by
+  frame in a screen recording of real Gboard typing). Likely the tool's open
+  issue about content jumping on a new line under the New Architecture.
+- Import `src/MarkdownTextInput` directly: the package index loads its own
+  parser, which throws without a patched `html-entities`.
+- An uncontrolled, empty one is laid out over what is above it.
+
+So not usable as it is. Next would be patching its Android side, or our own
+module, or leaving Android plain.
+
+**Second research round (2026-12-18), four passes.**
+
+- **live-markdown's flicker and overlap are known and probably avoidable by
+  how it is used.** Its wrapper is a `display: contents` view that can fall to
+  the top of its parent when it shares that parent with other views
+  (Expensify/App carries two React Native patches for this, not upstream:
+  `patches/react-native` 005 and 022). To try, in order: the input as the sole
+  child of a plain View of its own; no `lineHeight`; `textAlignVertical: 'top'`
+  and `paddingVertical: 0`; `parser` and `markdownStyle` as module constants;
+  heading size within ~2pt of the body's. Our practice notes A had a label as
+  a sibling, which fits what was seen. Last resort: patch its
+  `MarkdownTextWatcher` to format in `onTextChanged` (issue #35's fix).
+- **Software Mansion's enriched-markdown input: out.** WYSIWYG that re-emits
+  the note in its own dialect on every edit, no task lists or code yet, no
+  controlled value (remote changes reset the caret).
+- **Nothing mature hides signs natively.** Quietmark (MIT, one author, days
+  old, Rust core) does it on paper; use as a reference at most. Google's
+  Jetchat sample hides marks with Compose `OutputTransformation` (a pattern,
+  not a library; custom Compose views are documented from SDK 57). Our own
+  EditText module stays the dependable route to hidden signs: 1.5 to 3 weeks.
+- **Rendered until tapped** (Logseq, Roam): proven; disliked for text
+  shifting, the caret landing in signs, the keyboard dropping between blocks.
+  Avoidable with equal metrics, a tap-to-offset map, input-to-input focus.
+
+**Our own text box, prototype (2026-12-18).** `app/modules/mitsume-editor`
+(Expo module, Kotlin): an `AppCompatEditText` whose text is the Markdown,
+styled by spans alone (`Styler.kt`; never `setText`), signs hidden with
+zero-width `ReplacementSpan`s but on the caret's lines, task boxes drawn and
+tappable, its own height told through `shadowNodeProxy.setStyleSize`. Props:
+`value`, `colors`, `font`, `placeholder`; event `onChangeText`. On the
+practice screen as "Ours" (`src/editor/own-lab.tsx`). Built and installed on
+the phone; three boxes laid out with their own heights, no crash. Not yet
+judged by hand; not wired into the notes.
+
+**Wired into the notes on Android (2026-12-18, dev build only).**
+`NoteInput native` renders `components/notes/native-note.tsx` where
+`hasEditor`; the notepad passes it and drops `TaskBoxes` there. The canvas
+card editor keeps the plain field (its card heights are measured from plain
+text). The module gained `onSelection`, `onKey` (Backspace at the start),
+`plain`, `crossOut`, `blur`, `select`, underscore italics, named links, code
+blocks (grounds drawn in `onDraw`), link taps. Not yet tried by hand in the
+notes: joining notes with Backspace, `---`, links' cards, keeping the caret
+above the keyboard, tapping outside to leave a note.

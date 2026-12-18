@@ -32,6 +32,7 @@ import {
 import { LinkFrame } from './link-frame';
 import { openOrSay } from './file-card';
 import { NoteInput } from './note-input';
+import { hasEditor } from '../../../modules/mitsume-editor';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
 import { SectionTools } from './section-tools';
@@ -903,6 +904,7 @@ function TextChunk({
             onChangeText={onChange}
             onKeyPress={onKeyPress}
             onCaret={onCaret}
+            native={hasEditor}
             // The address in a link's card is no Markdown.
             plain={framed}
             margin
@@ -944,7 +946,7 @@ function TextChunk({
               framed && !focused && styles.addressAtRest,
             ]}
           />
-          {!framed && (
+          {!framed && !hasEditor && (
             <TaskBoxes
               size={size.box}
               background={theme.background}
