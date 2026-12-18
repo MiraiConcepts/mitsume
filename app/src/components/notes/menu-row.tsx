@@ -27,7 +27,7 @@ export function MenuRow({
       disabled={off}
       style={[styles.row, off && styles.off]}
     >
-      <Icon color={theme.textSecondary} />
+      <Icon />
       <ThemedText>{label}</ThemedText>
     </Tap>
   );

@@ -1,4 +1,5 @@
 import {
+  assistKey,
   assistChange,
   breakAt,
   continueList,
@@ -8,7 +9,7 @@ import {
   readBoxes,
   removeBox,
   showBoxes,
-  taskLines,
+  taskOf,
   textStart,
   toggleBoxes,
 } from './text-edit';
@@ -269,16 +270,15 @@ describe('outsideBox', () => {
   });
 });
 
-describe('taskLines', () => {
-  it('goes down to the last task', () => {
-    expect(taskLines('a\n  - [x] b\nc')).toEqual([
-      { line: 'a', task: null },
-      {
-        line: '  - [x] b',
-        task: { indent: '  ', marker: '- [x]', checked: true, label: 'b' },
-      },
-    ]);
-    expect(taskLines('a\n- b')).toEqual([]);
+describe('taskOf', () => {
+  it('reads the box and what is after it', () => {
+    expect(taskOf('  - [x] b')).toEqual({
+      indent: '  ',
+      marker: '- [x]',
+      checked: true,
+      label: 'b',
+    });
+    expect(taskOf('- b')).toBeNull();
   });
 
   it('knows where the writing starts', () => {
@@ -319,5 +319,60 @@ describe('boxes in a field', () => {
     expect(readBoxes('', showBoxes(ticked))).toBe(ticked);
     expect(readBoxes(ticked, '')).toBe('');
     expect(readBoxes('a', '- [ ] a')).toBe('- [ ] a');
+  });
+});
+
+describe('quotes', () => {
+  const note = 'a\n> said\n> ';
+
+  it('blank their sign in the field, and come back from it', () => {
+    const shown = showBoxes(note);
+    expect(shown).toHaveLength(note.length);
+    expect(shown).not.toContain('>');
+    expect(readBoxes('', shown)).toBe(note);
+    expect(readBoxes(note, `${shown}x`)).toBe(`${note}x`);
+    expect(readBoxes('', showBoxes('- [x] a\n- [ ] b\n> c'))).toBe(
+      '- [x] a\n- [ ] b\n> c'
+    );
+  });
+
+  it('start with a space after the sign', () => {
+    expect(assistKey(' ', 'a\n>b', 3)).toEqual({
+      text: 'a\n> b',
+      start: 4,
+      end: 4,
+    });
+    expect(assistKey(' ', 'a >', 3)).toBeNull();
+  });
+
+  it('keep the caret after it, and lose it to Backspace', () => {
+    expect(outsideBox('> said', 5, 0)).toBe(2);
+    expect(assistKey('Backspace', '> said', 2)).toEqual({
+      text: 'said',
+      start: 0,
+      end: 0,
+    });
+  });
+});
+
+describe('headings', () => {
+  const note = '# One\n## Two\n### Three\n#### not\n#nor\n> # q';
+
+  it('blank their signs in the field, and come back from it', () => {
+    const shown = showBoxes(note);
+    expect(shown).toHaveLength(note.length);
+    expect(shown.match(/#/g)).toHaveLength(6);
+    expect(readBoxes('', shown)).toBe(note);
+    expect(readBoxes(note, `${shown}!`)).toBe(`${note}!`);
+  });
+
+  it('start with a space, and end with Backspace', () => {
+    expect(assistKey(' ', '##', 2)?.text).toBe('## ');
+    expect(assistKey(' ', 'a ##', 4)).toBeNull();
+    expect(assistKey('Backspace', 'a\n## Two', 5)).toEqual({
+      text: 'a\nTwo',
+      start: 2,
+      end: 2,
+    });
   });
 });

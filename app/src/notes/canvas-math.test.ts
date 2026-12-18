@@ -6,9 +6,8 @@ import {
   FOCUS_ZOOM_MAX,
   GRID,
   HOME_ZOOM,
-  LONG_WIDTH,
   SLOT,
-  WIDE,
+  LONG_WIDTH,
   ZOOM_MAX,
   ZOOM_MIN,
   boundsOf,
@@ -24,6 +23,7 @@ import {
   projectDecay,
   resizeRect,
   resizeRectFree,
+  resizeSide,
   screenToWorld,
   snap,
   snapSize,
@@ -153,6 +153,35 @@ describe('resizeRectFree', () => {
   it('floors at one grid cell', () => {
     const r = resizeRectFree(rect, 'se', -1000);
     expect(r.w).toBe(GRID);
+  });
+});
+
+describe('resizeSide', () => {
+  const rect = { x: 64, y: 96, w: 256, h: 100 };
+
+  it('changes the width alone, the other side fixed', () => {
+    expect(resizeSide(rect, 'e', 70)).toEqual({ ...rect, w: 326 });
+    expect(resizeSide(rect, 'w', 70)).toEqual({ ...rect, x: 134, w: 186 });
+  });
+
+  it('goes by the grid when let go', () => {
+    expect(resizeSide(rect, 'e', 70, true).w).toBe(320);
+    const left = resizeSide(rect, 'w', -70, true);
+    expect(left.w).toBe(320);
+    expect(left.x + left.w).toBe(rect.x + rect.w);
+  });
+
+  it('stays wide enough to read, and never jumps wider for it', () => {
+    expect(resizeSide(rect, 'e', -1000).w).toBe(4 * GRID);
+    const slim = { ...rect, w: 64 };
+    expect(resizeSide(slim, 'e', -1000).w).toBe(64);
+  });
+});
+
+describe('a long note', () => {
+  it('is widened by itself, unless you chose its width', () => {
+    expect(textCardSize(SLOT, 5000).w).toBeGreaterThan(SLOT);
+    expect(textCardSize(SLOT, 5000, true).w).toBe(SLOT);
   });
 });
 
@@ -414,7 +443,7 @@ describe('inView', () => {
 });
 
 describe('enlargeCard', () => {
-  const size = { w: WIDE, h: 274 };
+  const size = { w: LONG_WIDTH, h: 274 };
   const [centre, top, right] = [slot(0, 0), slot(0, -1), slot(1, 0)];
   const hits = (a: Rect, b: Rect) =>
     a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

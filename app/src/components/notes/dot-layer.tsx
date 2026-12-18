@@ -1,7 +1,8 @@
 import { StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { AccentColor, theme } from '@/constants/theme';
+import { theme } from '@/constants/theme';
+import { DOT_RADIUS } from '@/notes/canvas-dots';
 
 import type { DotGroup } from '@/notes/canvas-dots';
 import type { Size } from '@/notes/canvas-math';
@@ -21,12 +22,12 @@ export function DotLayer({ size, groups }: DotLayerProps) {
   return (
     // In numbers: "100%" isn't drawn again when the canvas alone grows.
     <Svg width={size.w} height={size.h} style={styles.layer}>
-      {groups.map(({ at, lit, radius, opacity }, i) => (
+      {groups.map(({ at, opacity }, i) => (
         <Path
           key={i}
           d={dotsPath(at)}
-          stroke={lit ? AccentColor : theme.dot}
-          strokeWidth={2 * radius}
+          stroke={theme.dot}
+          strokeWidth={2 * DOT_RADIUS}
           strokeLinecap="round"
           opacity={opacity}
         />

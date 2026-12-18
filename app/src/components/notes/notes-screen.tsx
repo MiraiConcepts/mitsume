@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
   Platform,
@@ -38,7 +38,7 @@ import { attachPending } from './attach';
 import { ArchiveScreen } from './archive-screen';
 import { EditorHubContext, createEditorHub } from './editor-hub';
 import { IconPicker } from './icon-picker';
-import { LeafBar, RAIL, STEP } from './leaf-bar';
+import { LeafBar, STEP } from './leaf-bar';
 import { LeafMenu } from './leaf-menu';
 import { OfflineStrip, STRIP } from './offline-strip';
 import { OpenLeaf, added } from './open-leaf';
@@ -48,7 +48,6 @@ import { SettingsScreen } from './settings-screen';
 import { SharedScreen } from './shared-screen';
 import { ShortcutBar } from './shortcut-bar';
 
-import type { LeafIconName } from '@/constants/icon-paths';
 import type { NotesHandle } from '@/notes/doc';
 import type { Tidying } from './canvas-view';
 import type { Page } from './leaf-bar';
@@ -60,7 +59,10 @@ import type { LeafView } from './view-switch';
  * The switch in the bottom bar flips it. A leaf always opens on its notes.
  */
 const SPLIT_MIN_WIDTH = 768;
-/** Toasts sit just above the canvas's zoom control. */
+/**
+ * Toasts are always in the one place: just above the canvas's zoom control, and
+ * as high where there is none, which leaves the line you type in clear.
+ */
 const TOAST_BOTTOM = 60;
 
 /**
@@ -129,8 +131,10 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     () => (strip > 0 ? { ...edges, top: 0 } : edges),
     [edges, strip]
   );
-  // Everything above the shortcut bar is clear of the bottom edge already.
-  const aboveBar = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
+  // The rail is clear of the left edge for all that is beside it, and the bar
+  // of the bottom one for all that is above it.
+  const besideRail = useMemo(() => ({ ...insets, left: 0 }), [insets]);
+  const aboveBar = useMemo(() => ({ ...besideRail, bottom: 0 }), [besideRail]);
   const [hub] = useState(createEditorHub);
   useEffect(() => void attachPending(hub), [hub]);
   const { width } = useWindowDimensions();
@@ -141,6 +145,11 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   if (leaving && keyboardNow === 0) setLeaving(false);
   const keyboard = leaving ? 0 : keyboardNow;
   const narrow = width < SPLIT_MIN_WIDTH;
+  // The keyboard covers the bottom edge.
+  const besideKeyboard = useMemo(
+    () => (keyboard > 0 ? { ...insets, bottom: 0 } : insets),
+    [insets, keyboard]
+  );
   // Snapshot subscribes this component to leaf changes (from this device or
   // a remote peer); the store keeps the single sorting rule.
   const snapshot = useYSnapshot<unknown>(store.leaves);
@@ -213,7 +222,28 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     },
     [activeId, keyboardNow]
   );
-  const addLeaf = (icon: LeafIconName) => {
+  // Pressed in the bar with a page open: that closes, and once the leaf is
+  // back in its place it is done there.
+  const waiting = useRef<(() => void) | null>(null);
+  const use = (action: () => void) => {
+    if (receiving) return;
+    if (!page) return action();
+    waiting.current = action;
+    setPage(null);
+  };
+  useEffect(() => {
+    const action = waiting.current;
+    if (page || !action) return;
+    waiting.current = null;
+    action();
+  }, [page]);
+  /** Also from a page in its place. */
+  const viewLeaf = (next: LeafView) => {
+    if (receiving) return;
+    setPage(null);
+    showView(next);
+  };
+  const addLeaf = (icon: string) => {
     closePicker();
     selectLeaf(store.createLeaf(icon));
   };
@@ -275,7 +305,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
       >
         {offline !== null && <OfflineStrip waiting={offline} />}
         <EditorHubContext value={hub}>
-          <SafeAreaInsetsContext value={page || receiving ? insets : aboveBar}>
+          <SafeAreaInsetsContext value={besideKeyboard}>
             <View style={styles.leaf}>
               <LeafBar
                 leaves={leaves}
@@ -289,46 +319,54 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                 page={page}
                 onPage={(next) => setPage(next === page ? null : next)}
               />
-              {receiving ? (
-                <SharedScreen
-                  count={sharedIn.length}
-                  leaves={leaves}
-                  onPick={receive}
-                  onClose={sharedDone}
-                />
-              ) : page === 'settings' ? (
-                <SettingsScreen handle={handle} onClose={closePage} />
-              ) : page === 'archive' ? (
-                <ArchiveScreen
-                  store={store}
-                  fallbackId={activeId}
-                  onClose={closePage}
-                />
-              ) : (
-                <OpenLeaf
-                  key={activeId}
-                  leafId={activeId}
-                  store={store}
-                  showNotes={showNotes}
-                  showCanvas={showCanvas}
-                  autoFit={!narrow}
-                  onView={showView}
-                  tidying={tidying?.leafId === activeId ? tidying : null}
-                  onTidied={tidied}
-                  onActions={setActions}
-                />
-              )}
-              <ToastHost
-                // Over the notes alone it would cover the latest ones, which
-                // are at the bottom; the top is the free end.
-                {...(showCanvas && !page && !receiving
-                  ? { bottom: TOAST_BOTTOM }
-                  : {
-                      top: Spacing.three + insets.top,
-                      left: RAIL,
-                    })}
-                right={Spacing.three + insets.right}
-              />
+              <View style={styles.beside}>
+                <SafeAreaInsetsContext value={aboveBar}>
+                  <View style={styles.leaf}>
+                    {receiving ? (
+                      <SharedScreen
+                        count={sharedIn.length}
+                        leaves={leaves}
+                        onPick={receive}
+                        onClose={sharedDone}
+                      />
+                    ) : page === 'settings' ? (
+                      <SettingsScreen handle={handle} onClose={closePage} />
+                    ) : page === 'archive' ? (
+                      <ArchiveScreen
+                        store={store}
+                        fallbackId={activeId}
+                        onClose={closePage}
+                      />
+                    ) : (
+                      <OpenLeaf
+                        key={activeId}
+                        leafId={activeId}
+                        store={store}
+                        showNotes={showNotes}
+                        showCanvas={showCanvas}
+                        autoFit={!narrow}
+                        onView={showView}
+                        tidying={tidying?.leafId === activeId ? tidying : null}
+                        onTidied={tidied}
+                        onActions={setActions}
+                      />
+                    )}
+                    <ToastHost
+                      bottom={TOAST_BOTTOM}
+                      right={Spacing.three + insets.right}
+                    />
+                  </View>
+                </SafeAreaInsetsContext>
+                <SafeAreaInsetsContext value={besideRail}>
+                  <ShortcutBar
+                    hub={hub}
+                    keyboard={keyboard > 0}
+                    actions={actions}
+                    onUse={use}
+                    switcher={narrow ? { view, onView: viewLeaf } : undefined}
+                  />
+                </SafeAreaInsetsContext>
+              </View>
               {pickerAt !== null && (
                 <RailPopover at={pickerAt - strip} onClose={closePicker}>
                   {(room) => <IconPicker room={room} onPick={addLeaf} />}
@@ -343,6 +381,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                       count={leaves.length}
                       room={room}
                       contents={() => store.countCards(menu.id)}
+                      sized={() => store.hasSized(menu.id)}
                       onIcon={(icon) => {
                         closeMenu();
                         store.setLeafIcon(menu.id, icon);
@@ -361,14 +400,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
-        {!page && !receiving && (
-          <ShortcutBar
-            hub={hub}
-            keyboard={keyboard > 0}
-            actions={actions}
-            switcher={narrow ? { view, onView: showView } : undefined}
-          />
-        )}
       </View>
     </ThemedView>
   );
@@ -381,6 +412,9 @@ const styles = StyleSheet.create({
   leaf: {
     flex: 1,
     flexDirection: 'row',
+  },
+  beside: {
+    flex: 1,
   },
   loading: {
     flex: 1,

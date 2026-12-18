@@ -12,6 +12,8 @@ import {
   placeBlock,
 } from './canvas-math';
 import { KEPT_FILE_BYTES } from './files';
+import { LINK_SIZE, fitText } from './fit-text';
+import { iconLabel } from './leaf-icon-name';
 import { soleLink } from './links';
 import {
   CARD_GAP,
@@ -58,7 +60,7 @@ export const DEFAULT_LEAF_ICON = 'book';
  * A pasted link's chunk, and the one with the rest of the note it was pasted
  * into, if it came before any.
  */
-export type AddedLink = { link: string; rest: string | null };
+export type AddedLinks = { last: string; rest: string | null };
 
 /** A row of the notes: one text chunk, or photos that follow each other. */
 export type NoteRow = {
@@ -519,8 +521,10 @@ export function createNotesStore(doc: Y.Doc) {
     // Until it is in the notes, which say what it goes by (see placeCard).
     yItem.set('x', 0);
     yItem.set('y', 0);
-    yItem.set('w', SLOT);
-    yItem.set('h', LINE_CARD);
+    // A link's card is as high from the start, so that it's placed for good.
+    const { w, h } = soleLink(text) ? LINK_SIZE : { w: SLOT, h: LINE_CARD };
+    yItem.set('w', w);
+    yItem.set('h', h);
     yItem.set('z', nextZ(leafId));
     yItem.set('section', section);
     yItem.set('text', new Y.Text(text));
@@ -859,44 +863,54 @@ export function createNotesStore(doc: Y.Doc) {
   };
 
   /**
-   * A link pasted on a line of its own, at `caret` in the note `id` (null =
-   * the top) or after a photo or another link: a chunk of its own, to be a
-   * preview, in the same section. What followed the caret follows it. One
-   * undo step. Returns the link's id, and the id of what follows if that was
-   * split off.
+   * Links pasted on a line of their own, at `caret` in the note `id` (null =
+   * the top) or after a photo or another link: each a chunk of its own, to be
+   * a preview, in the same section. What followed the caret follows them. One
+   * undo step. Returns the last one's id, and the id of what follows if that
+   * was split off.
    */
-  const addLink = (
+  const addLinks = (
     leafId: string,
     id: string | null,
     caret: number,
-    link: string
-  ): AddedLink => {
+    links: readonly string[]
+  ): AddedLinks => {
     const text = id === null ? null : textOf(leafId, id);
     const body = text?.toString() ?? '';
     const split = text !== null && soleLink(body) === null;
     const before = split ? body.slice(0, caret).trimEnd() : '';
     const after = split ? body.slice(caret).replace(/^[ \t]*\n/, '') : '';
-    // Nothing before it: the note itself becomes the link.
+    // Nothing before them: the note itself becomes the first.
     const here = split && before === '' ? id : null;
-    const linkId = here ?? createNoteId();
+    const ids = links.map((_, i) => (i === 0 && here) || createNoteId());
     const restId = after.trim() === '' ? null : createNoteId();
     transactUI(() =>
       withRoom(leafId, (tidy) => {
-        if (text && split) applyText(text, here ? link : before);
-        if (here && body === '') placeCard(leafId, linkId, tidy);
-        if (!here) {
-          putTextItem(leafId, linkId, link);
-          listAfter(leafId, id, linkId);
-          placeCard(leafId, linkId, tidy);
+        if (text && split) applyText(text, here ? links[0] : before);
+        if (here) {
+          // Not as large as the text was that it had.
+          const yItem = itemsMapFor(leafId).get(here)!;
+          const { w, h } = LINK_SIZE;
+          if (!yItem.get('sized')) yItem.set('w', w);
+          if (body === '') {
+            yItem.set('h', h);
+            placeCard(leafId, here, tidy);
+          }
         }
-        if (restId) {
-          putTextItem(leafId, restId, after);
-          listAfter(leafId, linkId, restId);
-          placeCard(leafId, restId, tidy);
-        }
+        let prev = id;
+        const add = (next: string, words: string) => {
+          if (next !== here) {
+            putTextItem(leafId, next, words);
+            listAfter(leafId, prev, next);
+            placeCard(leafId, next, tidy);
+          }
+          prev = next;
+        };
+        links.forEach((link, i) => add(ids[i], link));
+        if (restId) add(restId, after);
       })
     );
-    return { link: linkId, rest: restId };
+    return { last: ids[ids.length - 1], rest: restId };
   };
 
   /** Puts a photo back in the notes, where it was. Undoable. */
@@ -930,6 +944,7 @@ export function createNotesStore(doc: Y.Doc) {
           for (const key of ['x', 'y', 'w', 'h'] as const)
             if (yItem.get(key) !== rect[key]) yItem.set(key, rect[key]);
           if (!yItem.get('placed')) yItem.set('placed', true);
+          if (was.w !== rect.w && !yItem.get('sized')) yItem.set('sized', true);
           const others = besides(leafId, id, tidy);
           // Resized, it pushes outwards; dropped, they go the shortest way.
           const resized = was.w !== rect.w || was.h !== rect.h;
@@ -947,6 +962,31 @@ export function createNotesStore(doc: Y.Doc) {
       )
     );
 
+  /** A note's card that is wider or narrower than it comes. */
+  const isSized = (leafId: string, id: string): boolean => {
+    const yItem = itemsMapFor(leafId).get(id);
+    const text = textOf(leafId, id);
+    if (!yItem || !text) return false;
+    const w = yItem.get('w') as number;
+    if (yItem.get('sized') === true || w < SLOT) return true;
+    // Other notes are widened by themselves; a link only by the text it was.
+    return soleLink(text.toString()) !== null && w !== LINK_SIZE.w;
+  };
+  const hasSized = (leafId: string): boolean =>
+    [...itemsMapFor(leafId).keys()].some((id) => isSized(leafId, id));
+
+  /** Gives a note's card the size that suits its words. One undo step. */
+  const fitCard = (leafId: string, id: string) =>
+    transactUI(() => {
+      const yItem = itemsMapFor(leafId).get(id);
+      const text = textOf(leafId, id);
+      if (!yItem || !text) return;
+      const rect = rectOf(yItem);
+      const size = fitText(text.toString());
+      if (size.w !== rect.w) moveCard(leafId, id, { ...rect, ...size });
+      if (yItem.has('sized')) yItem.delete('sized');
+    });
+
   /** Moves the section chunk `id` is in, all its cards. One undo step. */
   const moveSection = (leafId: string, id: string, dx: number, dy: number) =>
     transactUI(() => {
@@ -957,14 +997,22 @@ export function createNotesStore(doc: Y.Doc) {
   /**
    * Arranges every section, and all of them in even columns, in the order of
    * the notes. One you put a card in somewhere yourself only moves as a
-   * whole, unless it is to do `everything`. One undo step.
+   * whole, unless it is to do `everything`: that also gives the notes you
+   * made wider or narrower the size that suits them. One undo step.
    */
   const tidy = (leafId: string, everything = false) =>
     transactUI(() => {
       const items = itemsMapFor(leafId);
       if (everything)
-        for (const item of items.values())
+        for (const [id, item] of items) {
+          if (isSized(leafId, id)) {
+            const size = fitText(textOf(leafId, id)!.toString());
+            item.set('w', size.w);
+            item.set('h', size.h);
+            item.delete('sized');
+          }
           if (item.has('placed')) item.delete('placed');
+        }
       const places = arrangeSections(
         boxesOf(leafId).map(({ ids }) => ({
           cards: sizedOf(leafId, ids),
@@ -1187,7 +1235,8 @@ export function createNotesStore(doc: Y.Doc) {
   const exportMarkdown = (): string =>
     listLeaves()
       .map(({ id, icon }) => {
-        const name = icon.charAt(0).toUpperCase() + icon.slice(1);
+        const label = iconLabel(icon);
+        const name = label.charAt(0).toUpperCase() + label.slice(1);
         return `# ${name}\n\n${notesText(id)}`.trimEnd();
       })
       .join('\n\n')
@@ -1275,6 +1324,8 @@ export function createNotesStore(doc: Y.Doc) {
     moveLeaf,
     setLeafIcon,
     countCards,
+    hasSized,
+    fitCard,
     deleteLeaf,
     notepadFor,
     chunkListFor,
@@ -1295,7 +1346,7 @@ export function createNotesStore(doc: Y.Doc) {
     getItem,
     addItem,
     addPhotos,
-    addLink,
+    addLinks,
     showInNotes,
     updateItem,
     moveCard,

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
-import { AccentColor, theme } from '@/constants/theme';
+import { theme } from '@/constants/theme';
+import { DOT_RADIUS } from '@/notes/canvas-dots';
 
 import type { CSSProperties } from 'react';
 import type { DotLayerProps } from './dot-layer';
@@ -19,13 +20,13 @@ export function DotLayer({ size, groups }: DotLayerProps) {
     if (canvas.height !== h) canvas.height = h;
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     pen.clearRect(0, 0, size.w, size.h);
-    for (const { at, lit, radius, opacity } of groups) {
+    for (const { at, opacity } of groups) {
       pen.globalAlpha = opacity;
-      pen.fillStyle = lit ? AccentColor : theme.dot;
+      pen.fillStyle = theme.dot;
       pen.beginPath();
       for (let i = 0; i < at.length; i += 2) {
-        pen.moveTo(at[i] + radius, at[i + 1]);
-        pen.arc(at[i], at[i + 1], radius, 0, 2 * Math.PI);
+        pen.moveTo(at[i] + DOT_RADIUS, at[i + 1]);
+        pen.arc(at[i], at[i + 1], DOT_RADIUS, 0, 2 * Math.PI);
       }
       pen.fill();
     }

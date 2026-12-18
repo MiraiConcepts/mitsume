@@ -22,6 +22,9 @@ export function useYSnapshot<T>(type: YObservable): T {
         onChange();
       };
       type.observeDeep(handler);
+      // It can have changed since it was read for the first render: what is in
+      // this component already had its effects, which may write to it.
+      cache.current = null;
       return () => type.unobserveDeep(handler);
     },
     [type]

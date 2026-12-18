@@ -14,6 +14,7 @@ import { ThemedView } from '@/components/themed-view';
 import { AccentTint, FontFamily, Spacing, theme } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
+import { noteLook } from '@/notes/note-look';
 import { textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
@@ -34,14 +35,14 @@ import { openOrSay } from './file-card';
 import { NoteInput } from './note-input';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
-import { SectionTools, TOOLS_HEIGHT } from './section-tools';
-import { TaskBoxes } from './task-boxes';
+import { SectionTools } from './section-tools';
+import { NoteLook, noCaret, undrawn } from './note-look';
 import { useBlockKeys } from './use-block-keys';
 import { usePhotoSpot } from './use-photo-spot';
-import { usePasteLink } from './use-paste-link';
+import { usePasteLinks } from './use-paste-link';
 
 import type { PlacePhotos } from './use-paste';
-import type { AddedLink, NotesStore } from '@/notes/store';
+import type { AddedLinks, NotesStore } from '@/notes/store';
 import type {
   CanvasItem,
   CanvasItems,
@@ -84,6 +85,8 @@ const isBlank = (item: CanvasItem): boolean =>
 
 /** Between chunks of one section. */
 const GAP = Spacing.two + Spacing.one;
+/** The line between sections, as thick as the one beside the canvas. */
+export const DIVIDER = 3;
 /** Within this many px of the end counts as reading the latest note. */
 const AT_END_SLOP = 24;
 /** How long a spotlit note stays highlighted. */
@@ -125,7 +128,7 @@ export function Notepad({
   onEnter,
   onArchive,
   photosAfter,
-  onAddLink,
+  onAddLinks,
   onCopySection,
   onArchiveSection,
   onShowPhoto,
@@ -146,8 +149,8 @@ export function Notepad({
   onArchive: (id: string) => void;
   /** Places photos pasted into the notes after this chunk (null = the top). */
   photosAfter: (id: string | null) => PlacePhotos;
-  /** Makes a pasted link a chunk of its own (see addLink in the store). */
-  onAddLink: (id: string | null, caret: number, link: string) => AddedLink;
+  /** Makes each pasted link a chunk of its own (see addLinks in the store). */
+  onAddLinks: (id: string | null, caret: number, links: string[]) => AddedLinks;
   /** With the ids of all its chunks. */
   onCopySection: (ids: string[]) => void;
   onArchiveSection: (ids: string[]) => void;
@@ -297,7 +300,6 @@ export function Notepad({
     if (Platform.OS !== 'web') {
       // At the end of the notes it can end up just where the old row was.
       tops.current.set(split, tops.current.get(id) ?? 0);
-      showTools(split, true);
     }
     // It has the focus; with nothing in it the caret can't be elsewhere, and
     // moving it could cross what is being typed.
@@ -594,7 +596,6 @@ export function Notepad({
     // Its row stays put, so it won't be laid out anew.
     tops.current.set(id, tops.current.get(TAIL) ?? 0);
     enter(id);
-    if (Platform.OS !== 'web') showTools(last ? headOf(chunks.length - 1) : id);
     onChange(id, next);
   };
 
@@ -609,9 +610,9 @@ export function Notepad({
     'text'
   );
 
-  // A link pasted on a line of its own is a preview right away, with no need
-  // for a break; within a line it's part of the text.
-  usePasteLink((link, field) => {
+  // Links pasted on a line of their own are previews right away, with no need
+  // for a break; within a line they're part of the text.
+  usePasteLinks((links, field) => {
     const inTail = field === (tailField.current as unknown);
     const item = chunks.find(
       ({ id }) => fields.current.get(id) === (field as unknown)
@@ -626,13 +627,13 @@ export function Notepad({
       item !== undefined && isBlock(item) && caret === value.length;
     if (!alone && !afterLink) return false;
     const after = item?.id ?? (last ? endOf(last.id) : null);
-    const added = onAddLink(after, caret, link);
+    const added = onAddLinks(after, caret, links);
     const atTheEnd = !item || item.id === last?.id;
     pendingFocus.current = added.rest
       ? { id: added.rest, caret: 0 }
       : atTheEnd
         ? { id: TAIL, caret: 0 }
-        : { id: added.link, caret: link.length };
+        : { id: added.last, caret: links.at(-1)!.length };
     return true;
   });
 
@@ -649,34 +650,8 @@ export function Notepad({
 
   /** How far into its row a chunk starts, below the line or the gap. */
   const topOf = (id: string, index: number) =>
-    starts.has(id) ? 2 * Spacing.three + 1 : index > 0 ? GAP : 0;
+    starts.has(id) ? 2 * Spacing.three + DIVIDER : index > 0 ? GAP : 0;
 
-  // Copy and archive for the section under the pointer, by its first row:
-  // across the line above it, over nothing in it, or once that has scrolled
-  // away at the top of what's in sight.
-  const [tools, setTools] = useState<{ head: string; top: number } | null>(
-    null
-  );
-  // Whose they are right now: a scroll event can come with the render before
-  // the pointer got to another section, and must not bring back the last one.
-  const toolsOf = useRef<string | null>(null);
-  const hideTools = () => {
-    toolsOf.current = null;
-    setTools(null);
-  };
-  const showTools = (head: string, underLine = starts.has(head)) => {
-    toolsOf.current = head;
-    const at = underLine ? Spacing.three - TOOLS_HEIGHT / 2 : -TOOLS_HEIGHT;
-    const top = Math.max(
-      (rowTop(head) ?? 0) + at,
-      // Clear of the status bar, which the notes scroll under.
-      scrollTop.current + insets.top + Spacing.two
-    );
-    setTools((now) =>
-      now?.head === head && now.top === top ? now : { head, top }
-    );
-  };
-  const blankPage = chunks.length === 1 && isBlank(chunks[0]);
   const headOf = (index: number): string => {
     let head = Math.min(index, chunks.length - 1);
     while (head > 0 && !starts.has(chunks[head].id)) head -= 1;
@@ -687,6 +662,15 @@ export function Notepad({
   // one (see createRowKeys).
   const empty = tail ? EMPTY : null;
   const shown = empty ? [...chunks, empty] : chunks;
+
+  /** The section that ends with this row, unless there's nothing in it. */
+  const endedBy = (index: number): string | null => {
+    const next = shown[index + 1];
+    if (next && !starts.has(next.id)) return null;
+    const head = headOf(index);
+    const from = shown.findIndex(({ id }) => id === head);
+    return shown.slice(from, index + 1).every(isBlank) ? null : head;
+  };
 
   const size = TEXT_SIZES[useSettings().textSize];
   const textStyle: TextStyle[] = [
@@ -704,7 +688,6 @@ export function Notepad({
           const { contentOffset, contentSize, layoutMeasurement } =
             e.nativeEvent;
           scrollTop.current = contentOffset.y;
-          if (toolsOf.current) showTools(toolsOf.current);
           atEnd.current =
             contentOffset.y + layoutMeasurement.height >=
             contentSize.height - AT_END_SLOP;
@@ -733,6 +716,7 @@ export function Notepad({
         {shown.map((item, index) => {
           const key =
             item === empty ? rowKeys.tailKey(last?.id) : rowKeys.keyOf(item.id);
+          const ended = last ? endedBy(index) : null;
           return (
             <View
               key={key}
@@ -742,20 +726,9 @@ export function Notepad({
               }}
               // Its own stacking layer, so the highlight can sit behind the text.
               style={styles.chunk}
-              onPointerEnter={() => {
-                if (last) showTools(headOf(index));
-              }}
-              onPointerLeave={(e) => {
-                // A finger leaves by lifting; its tap still shows the tools.
-                if (e.nativeEvent.pointerType !== 'touch') hideTools();
-              }}
               onLayout={(e) => {
                 tops.current.set(item.id, e.nativeEvent.layout.y);
                 if (wanted.current === item.id) scrollToWanted();
-                // Where you write may have become a section of its own.
-                if (Platform.OS !== 'web' && pasteAfter.current === item.id)
-                  showTools(headOf(index));
-                else if (toolsOf.current === item.id) showTools(item.id);
               }}
             >
               {/* Behind the rest of the row, for presses beside it. */}
@@ -807,7 +780,6 @@ export function Notepad({
                   selected={item.id === selectedId}
                   style={textStyle}
                   size={size}
-                  background={theme.background}
                   placeholder={
                     item === shown.at(-1) ? 'Start typing…' : undefined
                   }
@@ -830,8 +802,6 @@ export function Notepad({
                     pasteAfter.current =
                       item !== empty ? item.id : last ? endOf(last.id) : null;
                     onEnter(pasteAfter.current);
-                    // No pointer to say which section you're at there.
-                    if (Platform.OS !== 'web' && last) showTools(headOf(index));
                   }}
                   onBlur={() => {
                     pasteAfter.current = undefined;
@@ -855,21 +825,17 @@ export function Notepad({
                   }}
                 />
               )}
+              {ended && (
+                <SectionTools
+                  onCopy={() => onCopySection(store.sectionOf(leafId, ended))}
+                  onArchive={() =>
+                    onArchiveSection(store.sectionOf(leafId, ended))
+                  }
+                />
+              )}
             </View>
           );
         })}
-        {tools && rowOf.has(tools.head) && !blankPage && (
-          <SectionTools
-            top={tools.top}
-            right={Spacing.four + insets.right}
-            onHover={() => showTools(tools.head)}
-            onLeave={hideTools}
-            onCopy={() => onCopySection(store.sectionOf(leafId, tools.head))}
-            onArchive={() =>
-              onArchiveSection(store.sectionOf(leafId, tools.head))
-            }
-          />
-        )}
       </ScrollView>
     </ThemedView>
   );
@@ -880,7 +846,6 @@ function TextChunk({
   selected,
   style,
   size,
-  background,
   placeholder,
   placeholderColor,
   autoFocus,
@@ -895,7 +860,6 @@ function TextChunk({
   selected: boolean;
   style: TextStyle[];
   size: TextSize;
-  background: string;
   placeholder: string | undefined;
   placeholderColor: string;
   autoFocus: boolean;
@@ -914,14 +878,22 @@ function TextChunk({
   // height. With whole lines kept for the text, the note doesn't grow, and push
   // the rest up, once something is typed there.
   const [lines, setLines] = useState(1);
+  // Without the blank lines a link can have around it: its field is one line
+  // in its card, and would show one of those. In it they go for good.
+  const text = link && !focused ? link : item.text;
+  const look = useMemo(() => noteLook(text), [text]);
+  const [caret, setCaretAt] = useState<{ start: number; end: number } | null>(
+    null
+  );
+  const [ownCaret, setOwnCaret] = useState(false);
   const toggle = (line: number) => {
     const next = toggleTask(item.text, line);
     const input = field.current;
-    const caret = input?.isFocused() ? caretOf(input) : null;
+    const now = input?.isFocused() ? caretOf(input) : null;
     // On web a new value would send the caret to the end; on Android the text
     // keeps its length, and the caret its place.
-    if (input && caret)
-      applyEdit(input, item.text, { text: next, ...caret }, onChange);
+    if (input && now)
+      applyEdit(input, item.text, { text: next, ...now }, onChange);
     else onChange(next);
   };
   return (
@@ -933,11 +905,16 @@ function TextChunk({
               field.current = input;
               register(input);
             }}
-            value={item.text}
+            value={text}
             onChangeText={onChange}
             onKeyPress={onKeyPress}
-            onSelectionChange={(e) => onCaret(e.nativeEvent.selection)}
+            onCaret={(now) => {
+              onCaret(now);
+              setCaretAt(now);
+            }}
+            caretHidden={ownCaret}
             onFocus={() => {
+              if (text !== item.text) onChange(text);
               setFocused(true);
               onFocus();
             }}
@@ -946,7 +923,7 @@ function TextChunk({
               onBlur();
             }}
             multiline
-            // As TaskBoxes lays it out.
+            // As NoteLook lays it out.
             textBreakStrategy="simple"
             onContentSizeChange={
               Platform.OS === 'android'
@@ -970,15 +947,20 @@ function TextChunk({
             style={[
               ...style,
               { minHeight: lines * size.line * fontScale },
+              !framed && look.drawn && undrawn,
+              ownCaret && noCaret,
               framed && [styles.address, { color: placeholderColor }],
               framed && !focused && styles.addressAtRest,
             ]}
           />
           {!framed && (
-            <TaskBoxes
+            <NoteLook
+              look={look}
+              field={field}
+              caret={focused ? caret : null}
+              onOwnCaret={setOwnCaret}
               size={size.box}
-              background={background}
-              text={item.text}
+              margin
               style={style}
               onToggle={toggle}
             />
@@ -999,9 +981,9 @@ const webText = Platform.select({
 
 /** The notes' text, and the box of a task in it, by what is set. */
 const TEXT_SIZES = {
-  small: { font: 14, line: 21, box: 16 },
-  medium: { font: 16, line: 24, box: 18 },
-  large: { font: 20, line: 30, box: 22 },
+  small: { font: 14, line: 23, box: 16 },
+  medium: { font: 16, line: 26, box: 18 },
+  large: { font: 20, line: 33, box: 22 },
 } as const;
 type TextSize = (typeof TEXT_SIZES)[keyof typeof TEXT_SIZES];
 /** The lines in text this tall, the last of which may be a short one. A bit
@@ -1063,7 +1045,7 @@ const styles = StyleSheet.create({
     ...textCursor,
   },
   divider: {
-    height: StyleSheet.hairlineWidth,
+    height: DIVIDER,
     marginBottom: Spacing.three,
     backgroundColor: theme.border,
     pointerEvents: 'none',

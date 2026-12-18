@@ -270,7 +270,8 @@ describe('createNotesStore', () => {
         if (what === 5)
           store.moveSection(L, id, GRID * (pick(60) - 30), GRID * pick(30));
         if (what === 7 && text) store.mergeChunkUp(L, id);
-        if (what === 8 && text) store.addLink(L, id, pick(4), 'https://a.com');
+        if (what === 8 && text)
+          store.addLinks(L, id, pick(4), ['https://a.com']);
         if (what === 6 && order.length > 40) store.archiveCards(L, [id]);
         if (what === 9) {
           // Dropped on another card, half over it.
@@ -580,7 +581,7 @@ describe('createNotesStore', () => {
       const url = 'https://example.com/';
       const a = store.insertTextChunk(L, null, 'above\n\nbelow');
       const undo = store.createUndoManager(L);
-      const { link, rest } = store.addLink(L, a, 6, url);
+      const { last: link, rest } = store.addLinks(L, a, 6, [url]);
       expect(rowsOf(store)).toEqual([[a], [link], [rest!]]);
       expect([a, link, rest!].map((id) => textOf(store, id))).toEqual([
         'above',
@@ -596,10 +597,42 @@ describe('createNotesStore', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'a');
       const b = store.splitChunk(L, a, 'a', '');
-      const one = store.addLink(L, b, 0, 'https://one.com');
-      expect(one).toEqual({ link: b, rest: null });
-      const two = store.addLink(L, b, 15, 'https://two.com');
-      expect(rowsOf(store)).toEqual([[a], ['---', b], [two.link]]);
+      const one = store.addLinks(L, b, 0, ['https://one.com']);
+      expect(one).toEqual({ last: b, rest: null });
+      const two = store.addLinks(L, b, 15, ['https://two.com']);
+      expect(rowsOf(store)).toEqual([[a], ['---', b], [two.last]]);
+    });
+
+    it('makes a card of each link pasted, side by side', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'above\n\nbelow');
+      const undo = store.createUndoManager(L);
+      const urls = ['https://one.com', 'https://two.com', 'https://three.com'];
+      const { last, rest } = store.addLinks(L, a, 6, urls);
+      const ids = rowsOf(store).flat();
+      expect(ids.map((id) => textOf(store, id))).toEqual([
+        'above',
+        ...urls,
+        'below',
+      ]);
+      expect(ids.slice(-2)).toEqual([last, rest]);
+      const cards = cardsOf(store, ids.slice(1, 4));
+      expect(cards.map(({ w, h }) => [w, h])).toEqual(
+        urls.map(() => [192, 192])
+      );
+      undo.undo();
+      expect(textOf(store, a)).toBe('above\n\nbelow');
+      expect(rowsOf(store)).toEqual([[a]]);
+    });
+
+    it('gives a link that was a wide note the size of a link', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'https://one.com');
+      expect(store.hasSized(L)).toBe(false);
+      store.updateItem(L, a, { w: 416 });
+      expect(store.hasSized(L)).toBe(true);
+      store.tidy(L, true);
+      expect(store.getItem(L, a)!.w).toBe(192);
     });
 
     it('merges text across a photo taken out of the notes', () => {

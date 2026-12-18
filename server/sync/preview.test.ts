@@ -1,7 +1,15 @@
 /** Run with `bun test` here. */
 import { describe, expect, it } from 'bun:test';
 
-import { allowedUrl, isPublicAddress, parsePage, publicLookup } from './preview';
+import {
+  allowedUrl,
+  factsPicture,
+  isPublicAddress,
+  parsePage,
+  parseReddit,
+  publicLookup,
+  redditAsk,
+} from './preview';
 
 const page = new URL('https://example.com/post/1');
 
@@ -73,6 +81,38 @@ describe('publicLookup', () => {
   });
 });
 
+describe('factsPicture', () => {
+  const wiki = new URL('https://en.wikipedia.org/wiki/A');
+  it('is the one in the box of facts', () => {
+    const box = '<td class="infobox-image"><a><img alt="x" src="//upload.wikimedia.org/a.png?a=1&amp;b=2"></a>';
+    expect(factsPicture(`<img src="/logo.svg">${box}`, wiki)).toBe(
+      'https://upload.wikimedia.org/a.png?a=1&b=2',
+    );
+    expect(factsPicture('<img src="/logo.svg">', wiki)).toBeNull();
+    expect(
+      factsPicture('infobox-image<img src="https://10.0.0.1/a.png">', wiki),
+    ).toBeNull();
+  });
+});
+
+describe('reddit', () => {
+  it('is asked what a post is called, and nothing else', () => {
+    const ask = redditAsk(new URL('https://old.reddit.com/r/a/comments/1/b/?x=1'));
+    expect(ask?.href).toBe(
+      'https://www.reddit.com/oembed?url=https%3A%2F%2Fwww.reddit.com%2Fr%2Fa%2Fcomments%2F1%2Fb%2F',
+    );
+    expect(redditAsk(new URL('https://www.reddit.com/r/a/'))).toBeNull();
+    expect(redditAsk(new URL('https://notreddit.com/comments/1'))).toBeNull();
+    expect(parseReddit('{"title":"A post"}')).toEqual({
+      title: 'A post',
+      site: 'Reddit',
+      image: null,
+      icon: 'https://www.redditstatic.com/shreddit/assets/favicon/192x192.png',
+    });
+    expect(parseReddit('{}')).toBeNull();
+  });
+});
+
 describe('parsePage', () => {
   it('prefers what the page says for sharing', () => {
     expect(
@@ -88,7 +128,21 @@ describe('parsePage', () => {
       title: "Cats & dogs > birds — 'really'",
       site: 'Example',
       image: 'https://example.com/pic.jpg?a=1&b=2',
+      icon: 'https://example.com/favicon.ico',
     });
+  });
+
+  it('finds the best logo', () => {
+    const icon = (html: string) => parsePage(html, page).icon;
+    const small = '<link rel="shortcut icon" href="/s.ico">';
+    const large = '<link rel="icon" sizes="64x64" href="/l.png">';
+    const touch = '<link rel="apple-touch-icon" href="/t.png">';
+    expect(icon(small + large)).toBe('https://example.com/l.png');
+    expect(icon(touch + large)).toBe('https://example.com/t.png');
+    expect(icon('<link rel="mask-icon" href="/m.svg">')).toBe(
+      'https://example.com/favicon.ico',
+    );
+    expect(icon('<link rel="icon" href="http://10.0.0.1/x.png">')).toBeNull();
   });
 
   it('falls back to the title', () => {
@@ -96,6 +150,7 @@ describe('parsePage', () => {
       title: 'Just a title',
       site: null,
       image: null,
+      icon: 'https://example.com/favicon.ico',
     });
   });
 

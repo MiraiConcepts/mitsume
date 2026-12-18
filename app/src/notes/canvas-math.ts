@@ -75,11 +75,15 @@ export type Corner = 'nw' | 'ne' | 'sw' | 'se';
 export const resizeRect = (
   rect: Rect,
   corner: Corner,
-  dxWorld: number
+  dxWorld: number,
+  least = GRID
 ): Rect => {
   const aspect = rect.h / rect.w;
   const sign = corner === 'ne' || corner === 'se' ? 1 : -1;
-  const w = snapSize(rect.w + sign * dxWorld);
+  const w = Math.max(
+    Math.min(rect.w, least),
+    snapSize(rect.w + sign * dxWorld)
+  );
   const h = Math.max(1, Math.round(w * aspect));
   return {
     x: corner === 'nw' || corner === 'sw' ? rect.x + (rect.w - w) : rect.x,
@@ -92,16 +96,17 @@ export const resizeRect = (
 /**
  * Free (unsnapped) aspect-locked corner resize — the mid-gesture twin of
  * resizeRect: the image follows the pointer exactly; the grid is enforced
- * only on release (resizeRect). Width still floors at one cell.
+ * only on release (resizeRect). Width still floors at one cell, or `least`.
  */
 export const resizeRectFree = (
   rect: Rect,
   corner: Corner,
-  dxWorld: number
+  dxWorld: number,
+  least = GRID
 ): Rect => {
   const aspect = rect.h / rect.w;
   const sign = corner === 'ne' || corner === 'se' ? 1 : -1;
-  const w = Math.max(GRID, rect.w + sign * dxWorld);
+  const w = Math.max(GRID, Math.min(rect.w, least), rect.w + sign * dxWorld);
   const h = Math.max(1, w * aspect);
   return {
     x: corner === 'nw' || corner === 'sw' ? rect.x + (rect.w - w) : rect.x,
@@ -109,6 +114,31 @@ export const resizeRectFree = (
     w,
     h,
   };
+};
+
+export type Side = 'w' | 'e';
+
+/** Narrower, a note has hardly a word to a line. */
+export const NARROWEST = 4 * GRID;
+
+/**
+ * Resize from a side: only the width changes, down to `least` (or what it is,
+ * if that is less), and the other side stays fixed. Follows the pointer, or
+ * with `snapped` goes by the grid. The height is the card's text's to say.
+ */
+export const resizeSide = (
+  rect: Rect,
+  side: Side,
+  dxWorld: number,
+  snapped = false,
+  least = NARROWEST
+): Rect => {
+  const wanted = rect.w + (side === 'e' ? dxWorld : -dxWorld);
+  const w = Math.max(
+    Math.min(rect.w, least),
+    snapped ? snapSize(wanted) : wanted
+  );
+  return { ...rect, x: side === 'w' ? rect.x + rect.w - w : rect.x, w };
 };
 
 /** reanimated withDecay's deceleration — per-millisecond velocity retention. */
@@ -200,7 +230,7 @@ export const SLOT = 192;
 const SLOT_PITCH = SLOT + GRID;
 
 /** How tall a note of one line is: its card is no taller than its text. */
-export const LINE_CARD = 43;
+export const LINE_CARD = 47;
 
 /** Where the first card of a canvas goes: around its middle. */
 export const CENTER_SLOT: Rect = {
@@ -312,10 +342,15 @@ export const tallest = (width: number): number => Math.max(3 * SLOT, 2 * width);
 /**
  * The size of a text card for text that needs it `needed` tall. One of a
  * slot's width gets a second slot when it would be too long; any other just
- * stops there, and the rest is only in the notes.
+ * stops there, and the rest is only in the notes. So does one whose width you
+ * chose (`sized`).
  */
-export const textCardSize = (width: number, needed: number): Size =>
-  width === SLOT && needed > tallest(SLOT)
+export const textCardSize = (
+  width: number,
+  needed: number,
+  sized = false
+): Size =>
+  !sized && width === SLOT && needed > tallest(SLOT)
     ? { w: LONG_WIDTH, h: LONG_WIDTH }
     : { w: width, h: Math.min(needed, tallest(width)) };
 
@@ -366,9 +401,6 @@ export const inView = (camera: Camera, viewport: Size, rect: Rect): boolean => {
     y + rect.h * camera.zoom <= viewport.h
   );
 };
-
-/** A video card's width: two slots and the gap between them. */
-export const WIDE = SLOT_PITCH + SLOT;
 
 /**
  * Where a card goes when it becomes `size`, larger than it was: it grows

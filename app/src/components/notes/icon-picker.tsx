@@ -12,8 +12,9 @@ import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { AccentColor, FontFamily, Spacing, theme } from '@/constants/theme';
 import { searchIcons } from '@/notes/icon-search';
+import { iconLabel } from '@/notes/leaf-icon-name';
+import { useMoreIcons } from '@/notes/more-icons';
 
-import type { LeafIconName } from '@/constants/icon-paths';
 import type { Room } from './rail-popover';
 import type { TextStyle } from 'react-native';
 
@@ -26,7 +27,7 @@ const SEARCH = 48;
 
 /**
  * The icons a leaf can have, in a RailPopover, with a search: Enter picks the
- * first it finds.
+ * first it finds. Searching also finds many that aren't shown before.
  */
 export function IconPicker({
   room,
@@ -36,14 +37,15 @@ export function IconPicker({
   room: Room;
   /** The one it has now. */
   current?: string;
-  onPick: (icon: LeafIconName) => void;
+  onPick: (icon: string) => void;
 }) {
   const columns = Math.min(
     COLUMNS,
     Math.floor((room.width - 2 * PADDING) / CELL)
   );
   const [query, setQuery] = useState('');
-  const found = searchIcons(query);
+  const more = useMoreIcons(true);
+  const found = searchIcons(query, typeof more === 'object' ? more : null);
   return (
     <View style={{ width: columns * CELL + 2 * PADDING }}>
       <View style={styles.search}>
@@ -55,7 +57,7 @@ export function IconPicker({
           onSubmitEditing={() => {
             if (query.trim() && found[0]) onPick(found[0]);
           }}
-          placeholder="Search"
+          placeholder="Search for more"
           placeholderTextColor={theme.textSecondary}
           selectionColor={AccentColor}
           autoCapitalize="none"
@@ -87,15 +89,11 @@ export function IconPicker({
         {found.map((name) => (
           <Tap
             key={name}
-            accessibilityLabel={name}
+            accessibilityLabel={iconLabel(name)}
             onPress={() => onPick(name)}
-            style={styles.cell}
+            style={[styles.cell, name === current && styles.current]}
           >
-            <LeafIcon
-              name={name}
-              size={28}
-              color={name === current ? AccentColor : theme.text}
-            />
+            <LeafIcon name={name} size={28} />
           </Tap>
         ))}
       </ScrollView>
@@ -108,6 +106,9 @@ const webField = Platform.select({
 });
 
 const styles = StyleSheet.create({
+  current: {
+    backgroundColor: theme.backgroundSelected,
+  },
   search: {
     flexDirection: 'row',
     alignItems: 'center',

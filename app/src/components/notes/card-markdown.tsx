@@ -9,14 +9,13 @@ import {
   bold,
   theme,
 } from '@/constants/theme';
+import { HEADING_SCALE } from '@/notes/fit-text';
 import { parseMarkdown } from '@/notes/markdown';
 
 import { TaskMark } from './task-mark';
 
 import type { Block, Inline } from '@/notes/markdown';
 import type { TextStyle, ViewStyle } from 'react-native';
-
-const HEADING_SCALE = { 1: 1.5, 2: 1.3, 3: 1.15 } as const;
 
 /**
  * A text card's note, formatted: headings, task boxes, bullet and numbered
@@ -188,6 +187,8 @@ const styles = StyleSheet.create({
   },
   fill: {
     flex: 1,
+    // So that a word longer than the line is broken, not cut off.
+    minWidth: 0,
   },
   quote: {
     borderLeftWidth: 3,

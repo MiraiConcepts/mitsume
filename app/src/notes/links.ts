@@ -74,6 +74,13 @@ export function soleLink(text: string): string | null {
     : null;
 }
 
+/** The addresses when a text is nothing but links, one to a line; else null. */
+export function linksIn(text: string): string[] | null {
+  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  const links = lines.map(soleLink).filter((link) => link !== null);
+  return links.length > 0 && links.length === lines.length ? links : null;
+}
+
 /** A YouTube video, and the second it should start at. */
 export type Video = { id: string; start: number };
 
@@ -111,6 +118,12 @@ export function videoOf(address: string): Video | null {
 /** A link's site as you'd say it: `example.com`. */
 export const siteOf = (address: string): string =>
   parse(address)?.hostname.replace(/^www\./, '') ?? address;
+
+/** Where nearly every site has its logo, if only a small one. */
+export const logoOf = (address: string): string | null => {
+  const url = parse(address);
+  return url && `https://${url.hostname}/favicon.ico`;
+};
 
 /** A link's address as you'd read it: without `https://www.` or a last `/`. */
 export const addressOf = (address: string): string =>

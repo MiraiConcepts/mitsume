@@ -14,7 +14,6 @@ import { Spacing } from '@/constants/theme';
 import { IconPicker } from './icon-picker';
 import { MENU_WIDTH, MenuLine, MenuRow } from './menu-row';
 
-import type { LeafIconName } from '@/constants/icon-paths';
 import type { LeafMeta } from '@/notes/types';
 import type { Room } from './rail-popover';
 
@@ -32,6 +31,7 @@ export function LeafMenu({
   count,
   room,
   contents,
+  sized,
   onIcon,
   onMove,
   onTidy,
@@ -42,7 +42,9 @@ export function LeafMenu({
   count: number;
   room: Room;
   contents: () => LeafContents;
-  onIcon: (icon: LeafIconName) => void;
+  /** It has a note you made wider or narrower: one is enough to tidy. */
+  sized: () => boolean;
+  onIcon: (icon: string) => void;
   onMove: (toIndex: number) => void;
   onTidy: (everything: boolean) => void;
   onArchive: () => void;
@@ -83,7 +85,7 @@ export function LeafMenu({
         label="Tidy everything"
         Icon={TidyAllIcon}
         onPress={() => onTidy(true)}
-        off={off}
+        off={off && !sized()}
       />
       <MenuLine />
       <MenuRow

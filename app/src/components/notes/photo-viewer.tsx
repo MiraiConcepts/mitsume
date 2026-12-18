@@ -29,7 +29,7 @@ import {
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ToastHost } from '@/components/toast-host';
-import { PlaceholderColor, Spacing, theme } from '@/constants/theme';
+import { PlaceholderColor, Spacing } from '@/constants/theme';
 import {
   CLOSE,
   WHOLE,
@@ -290,7 +290,7 @@ function Button({
 }) {
   return (
     <Tap accessibilityLabel={label} onPress={onPress} style={styles.button}>
-      <Icon color={theme.text} />
+      <Icon />
     </Tap>
   );
 }

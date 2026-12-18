@@ -15,6 +15,8 @@ import { useBlobUrl } from '@/notes/use-blob-url';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { showToast } from '@/utils/toast';
 
+import { PageTitle } from './page-title';
+
 import type { NotesStore } from '@/notes/store';
 import type { CanvasItem, ImageItem } from '@/notes/types';
 
@@ -80,7 +82,9 @@ export function ArchiveScreen({
           },
         ]}
         ListHeaderComponent={
-          <ThemedText style={styles.title}>Archive</ThemedText>
+          <View style={styles.top}>
+            <PageTitle>Archive</PageTitle>
+          </View>
         }
         ListEmptyComponent={
           <ThemedText themeColor="textSecondary">
@@ -155,7 +159,7 @@ function Entry({
   return (
     <View style={[styles.entry, { borderTopColor: theme.border }]}>
       <View style={styles.head}>
-        <LeafIcon name={icon} size={20} color={theme.textSecondary} />
+        <LeafIcon name={icon} size={20} />
         <ThemedText style={styles.name}>{nameOf(entry)}</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
           {dateOf(at)}
@@ -262,9 +266,7 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     width: '100%',
   },
-  title: {
-    fontSize: 22,
-    lineHeight: 28,
+  top: {
     marginBottom: Spacing.four,
   },
   entry: {

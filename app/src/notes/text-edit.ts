@@ -163,8 +163,25 @@ export function expandBox(text: string, caret: number): TextState | null {
 }
 
 /**
+ * Space after `>` or `#` at the start of a line makes a quote or a heading,
+ * else null. Nothing but
+ * the space itself, though written as an edit: the field then shows its sign
+ * blank at once, not by having its text replaced while you type on.
+ */
+function startBlock(text: string, caret: number): TextState | null {
+  const from = lineStart(text, caret);
+  if (!/^(?:>|#{1,3})$/.test(text.slice(from, caret)) || text[caret] === ' ')
+    return null;
+  return {
+    text: `${text.slice(0, caret)} ${text.slice(caret)}`,
+    start: caret + 1,
+    end: caret + 1,
+  };
+}
+
+/**
  * A task box as a field shows it: blank, as long as the `- [ ]` it stands
- * for, with the box itself drawn there (see TaskBoxes). So the Markdown is
+ * for, with the box itself drawn there (see NoteLook). So the Markdown is
  * never seen, every caret position is the same in both, and, being the same
  * five spaces in another order, ticked is exactly as wide as not. The odd
  * one has next to no width in our font (see assets/fonts), or the plain ones
@@ -181,26 +198,46 @@ const SHOWN = new RegExp(
   'gm'
 );
 
-/** A note as its field shows it: its boxes left blank. */
+/**
+ * A quote's `> ` is blank too, with a bar drawn beside it. This has next to no
+ * width, so that its first line starts where the others do.
+ */
+const QUOTE_BLANK = '\u2006\u2006';
+
+/** So is a heading's `## `, told apart by what has no width in any font. */
+const headingBlank = (level: number): string =>
+  '\u2006' + '\u200B'.repeat(level);
+
+/** A note as its field shows it: its boxes, and the signs of quotes and headings, left blank. */
 export const showBoxes = (text: string): string =>
-  text.replace(
-    WRITTEN,
-    (_, indent: string, mark: string) =>
-      indent + (mark === ' ' ? BLANK.open : BLANK.ticked)
-  );
+  text
+    .replace(
+      WRITTEN,
+      (_, indent: string, mark: string) =>
+        indent + (mark === ' ' ? BLANK.open : BLANK.ticked)
+    )
+    .replace(/^> /gm, QUOTE_BLANK)
+    .replace(/^(#{1,3}) /gm, (_, signs: string) => headingBlank(signs.length));
 
 /**
  * The note behind what its field shows now, given the note as it was. What
  * was there is as it was; blanks typed (pasted, or brought back by the
- * browser's undo) are boxes again.
+ * browser's undo) are boxes, quotes or headings again.
  */
 export function readBoxes(prev: string, shown: string): string {
   const { index, removed, inserted } = diffEdit(showBoxes(prev), shown);
-  const read = shown.replace(
-    SHOWN,
-    (_, indent: string, blank: string) =>
-      indent + (blank === BLANK.open ? '- [ ]' : '- [x]')
-  );
+  const read = shown
+    .replace(
+      SHOWN,
+      (_, indent: string, blank: string) =>
+        indent + (blank === BLANK.open ? '- [ ]' : '- [x]')
+    )
+    // What still starts like that is no box.
+    .replace(new RegExp(`^${QUOTE_BLANK}`, 'gm'), '> ')
+    .replace(
+      /^\u2006(\u200B{1,3})/gm,
+      (_, level: string) => `${'#'.repeat(level.length)} `
+    );
   return (
     prev.slice(0, index) +
     read.slice(index, index + inserted.length) +
@@ -208,9 +245,12 @@ export function readBoxes(prev: string, shown: string): string {
   );
 }
 
-/** How far into a line its box goes, the space after it too; 0 without one. */
+/**
+ * How far into a line its box goes, the space after it too, or the sign of a
+ * quote or heading; 0 without one.
+ */
 const boxLength = (line: string): number =>
-  /^[ \t]*[-*+] \[[ xX]\] +/.exec(line)?.[0].length ?? 0;
+  /^(?:[ \t]*[-*+] \[[ xX]\] +|> |#{1,3} )/.exec(line)?.[0].length ?? 0;
 
 const lineAt = (text: string, from: number): string => {
   const to = text.indexOf('\n', from);
@@ -220,7 +260,7 @@ const lineAt = (text: string, from: number): string => {
 /** Where the writing starts in a note: after the box, if it begins with one. */
 export const textStart = (text: string): number => boxLength(lineAt(text, 0));
 
-/** Backspace right after a task's box takes the box off, else null. */
+/** Backspace right after a task's box, or where a quote or heading starts, takes it off. */
 export function removeBox(text: string, caret: number): TextState | null {
   const from = lineStart(text, caret);
   const line = lineAt(text, from);
@@ -242,32 +282,25 @@ export function outsideBox(text: string, from: number, to: number): number {
   return from === end && to === end - 1 && start > 0 ? start - 1 : end;
 }
 
-export type TaskLine = {
-  line: string;
-  task: {
-    indent: string;
-    /** The `- [ ]` itself. */
-    marker: string;
-    checked: boolean;
-    label: string;
-  } | null;
+export type Task = {
+  indent: string;
+  /** The `- [ ]` itself. */
+  marker: string;
+  checked: boolean;
+  label: string;
 };
 
-/** A note's lines down to its last task; none when it has no tasks. */
-export function taskLines(text: string): TaskLine[] {
-  const lines = text.split('\n').map((line): TaskLine => {
-    const m = /^([ \t]*)([-*+] \[([ xX])\]) +(.*)$/.exec(line);
-    return {
-      line,
-      task: m && {
-        indent: m[1],
-        marker: m[2],
-        checked: m[3] !== ' ',
-        label: m[4],
-      },
-    };
-  });
-  return lines.slice(0, lines.findLastIndex(({ task }) => task) + 1);
+/** The task on this line, if it is one with room to write after its box. */
+export function taskOf(line: string): Task | null {
+  const m = /^([ \t]*)([-*+] \[([ xX])\]) +(.*)$/.exec(line);
+  return (
+    m && {
+      indent: m[1],
+      marker: m[2],
+      checked: m[3] !== ' ',
+      label: m[4],
+    }
+  );
 }
 
 /** What a key does beyond typing its character, or null. */
@@ -277,7 +310,7 @@ export function assistKey(
   caret: number
 ): TextState | null {
   if (key === 'Enter') return continueList(text, caret);
-  if (key === ' ') return expandBox(text, caret);
+  if (key === ' ') return expandBox(text, caret) ?? startBlock(text, caret);
   if (key === 'Backspace') return removeBox(text, caret);
   return null;
 }

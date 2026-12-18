@@ -16,7 +16,7 @@ import { copyText } from '@/utils/copy-text';
 import { showToast } from '@/utils/toast';
 
 import { CanvasView } from './canvas-view';
-import { Notepad } from './notepad';
+import { DIVIDER, Notepad } from './notepad';
 import { PhotoViewer } from './photo-viewer';
 import { actionsFor } from './photo-actions';
 import { PhotoMenu } from './photo-menu';
@@ -366,11 +366,14 @@ export function OpenLeaf({
     )
   );
 
-  const addLink = useCallback(
-    (id: string | null, caret: number, link: string) =>
-      step({ icon: 'check', message: 'Link added' }, () =>
-        store.addLink(leafId, id, caret, link)
-      ),
+  const addLinks = useCallback(
+    (id: string | null, caret: number, links: string[]) => {
+      const message =
+        links.length === 1 ? 'Link added' : `${links.length} links added`;
+      return step({ icon: 'check', message }, () =>
+        store.addLinks(leafId, id, caret, links)
+      );
+    },
     [store, leafId, step]
   );
 
@@ -444,7 +447,7 @@ export function OpenLeaf({
             onEnter={enterNote}
             onArchive={archiveCard}
             photosAfter={photosAfter}
-            onAddLink={addLink}
+            onAddLinks={addLinks}
             onCopySection={copySection}
             onArchiveSection={archiveSection}
             onShowPhoto={openPhoto}
@@ -551,8 +554,9 @@ const styles = StyleSheet.create({
   notepad: {
     flex: 4,
   },
+  // More than a hairline: it parts the two halves of the app.
   divider: {
-    width: StyleSheet.hairlineWidth,
+    width: DIVIDER,
   },
   canvas: {
     flex: 6,

@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +11,11 @@ import { saveMarkdown } from '@/notes/save-markdown';
 import { useSyncStatus } from '@/notes/use-sync-status';
 import { setSettings, useSettings } from '@/settings/settings';
 import { showToast } from '@/utils/toast';
+
+import { PageTitle } from './page-title';
+
+// Not from expo-constants: Metro caches what that says over a new version.
+import app from '../../../app.json';
 
 import type { NotesHandle } from '@/notes/doc';
 import type { ReactNode } from 'react';
@@ -61,7 +65,7 @@ export function SettingsScreen({
           },
         ]}
       >
-        <ThemedText style={styles.title}>Settings</ThemedText>
+        <PageTitle>Settings</PageTitle>
         <Choice
           label="Text size"
           options={TEXT_SIZES}
@@ -110,7 +114,7 @@ export function SettingsScreen({
           </Row>
           <Row label="Version">
             <ThemedText type="small" themeColor="textSecondary">
-              {Constants.expoConfig?.version ?? '?'}
+              {app.expo.version}
               {__DEV__ ? ' dev' : ''}
             </ThemedText>
           </Row>
@@ -221,10 +225,6 @@ const styles = StyleSheet.create({
     maxWidth: 520,
     width: '100%',
     gap: Spacing.four,
-  },
-  title: {
-    fontSize: 22,
-    lineHeight: 28,
   },
   choice: {
     gap: Spacing.two,

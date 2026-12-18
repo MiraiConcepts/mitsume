@@ -13,6 +13,9 @@ const isMac =
 const isTouch =
   typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches;
 
+/** On a computer all of the ways to add open the same window for files. */
+export const HAS_CAMERA = isTouch;
+
 /** What the legend shows: the keys, or on a phone what to type. */
 export const SHORTCUT_LABELS = isTouch
   ? { box: '[] space', break: '---' }

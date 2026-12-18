@@ -1,49 +1,26 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { CopyIcon, ArchiveIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
-import { ThemedView } from '@/components/themed-view';
-import { Spacing, theme } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
 
 const ICON = 16;
-export const TOOLS_HEIGHT = 24;
+const HEIGHT = 24;
 
-/**
- * Copy and archive for a section of the notes, at its top right while the
- * pointer is over it, or (on Android, which has none) you write in it. The
- * caller places it clear of what's in the section.
- */
+/** Copy and archive for a section of the notes, at the end of it. */
 export function SectionTools({
-  top,
-  right,
-  onHover,
-  onLeave,
   onCopy,
   onArchive,
 }: {
-  top: number;
-  right: number;
-  /** The pointer came from the section onto these, which are outside it. */
-  onHover: () => void;
-  onLeave: () => void;
   onCopy: () => void;
   onArchive: () => void;
 }) {
-  const { textSecondary, border } = theme;
   const tools = [
     { label: 'Copy section', Icon: CopyIcon, onPress: onCopy },
     { label: 'Archive section', Icon: ArchiveIcon, onPress: onArchive },
   ];
   return (
-    <ThemedView
-      type="backgroundElement"
-      onPointerEnter={onHover}
-      onPointerLeave={(e) => {
-        // A finger lifting is the end of its tap, which needs them there.
-        if (e.nativeEvent.pointerType !== 'touch') onLeave();
-      }}
-      style={[styles.tools, { top, right, borderColor: border }]}
-    >
+    <View style={styles.tools}>
       {tools.map(({ label, Icon, onPress }) => (
         <Tap
           key={label}
@@ -55,26 +32,28 @@ export function SectionTools({
           hitSlop={{ top: Spacing.two, bottom: Spacing.one }}
           style={styles.tool}
         >
-          <Icon size={ICON} color={textSecondary} />
+          <Icon size={ICON} />
         </Tap>
       ))}
-    </ThemedView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // Beside them is still the section, to press for the caret.
   tools: {
-    position: 'absolute',
-    zIndex: 1,
-    height: TOOLS_HEIGHT,
+    height: HEIGHT,
+    marginTop: Spacing.one,
+    // The icon is what lines up with the end of the line below, not its tint.
+    marginRight: -Spacing.two,
     flexDirection: 'row',
-    borderRadius: Spacing.one,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
+    justifyContent: 'flex-end',
+    pointerEvents: 'box-none',
   },
   tool: {
-    width: TOOLS_HEIGHT + Spacing.two,
+    width: HEIGHT + Spacing.two,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: Spacing.one,
   },
 });

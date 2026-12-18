@@ -38,11 +38,11 @@ export type Block =
   | { kind: 'paragraph'; line: number; inline: Inline[] }
   | { kind: 'blank'; line: number };
 
-const HEADING = /^(#{1,3})\s+(.*)$/;
+export const HEADING = /^ {0,3}(#{1,3})\s+(.*)$/;
 const TASK = /^(\s*)[-*+]\s+\[([ xX])\](?:\s+(.*))?$/;
-const BULLET = /^(\s*)[-*+]\s+(.*)$/;
-const QUOTE = /^ {0,3}>\s?(.*)$/;
-const ORDERED = /^(\s*)(\d+[.)])\s+(.*)$/;
+export const BULLET = /^(\s*)[-*+]\s+(.*)$/;
+export const QUOTE = /^ {0,3}>\s?(.*)$/;
+export const ORDERED = /^(\s*)(\d+[.)])\s+(.*)$/;
 
 /** Two spaces (or a tab) of leading whitespace is one level of nesting. */
 const indentOf = (lead: string): number =>
@@ -92,11 +92,11 @@ export function parseMarkdown(text: string): Block[] {
 }
 
 // `code` first so nothing inside it is read as emphasis; ** before *.
-const INLINE =
+export const INLINE =
   /`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s](?:[^*]*[^*\s])?)\*|_([^_\s](?:[^_]*[^_\s])?)_/g;
 
 /** Stands in for a link while the emphasis around it is read. */
-const HELD = '\uE000';
+export const HELD = '\uE000';
 
 /**
  * Bold, italic and code spans and links within one line; the rest is plain

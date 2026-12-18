@@ -40,11 +40,13 @@ import {
   inView,
   resizeRect,
   resizeRectFree,
+  resizeSide,
   screenToWorld,
   snap,
   tallest,
 } from '@/notes/canvas-math';
 import { toggleTask } from '@/notes/markdown';
+import { narrowest } from '@/notes/fit-text';
 import { boxAround } from '@/notes/section-boxes';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
@@ -61,15 +63,20 @@ import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
 import { usePhotoSpot } from './use-photo-spot';
-import { LET_GO, PICK_UP } from './use-stir';
 import { useWheel } from './use-wheel';
 import { ZoomControl } from './zoom-control';
 
-import type { Camera, Corner, Point, Rect, Size } from '@/notes/canvas-math';
+import type {
+  Camera,
+  Corner,
+  Point,
+  Rect,
+  Side,
+  Size,
+} from '@/notes/canvas-math';
 import type { NotesStore } from '@/notes/store';
 import type { CanvasItem as CanvasItemData, CanvasItems } from '@/notes/types';
 import type { PlacePhotos } from './use-paste';
-import type { Touch } from './use-stir';
 import type { ComponentProps } from 'react';
 import type * as Y from 'yjs';
 
@@ -211,7 +218,23 @@ function openingCamera(
 /** An in-flight item drag/resize (ephemeral — committed to Yjs on drop). */
 type Interaction =
   | { kind: 'move'; dx: number; dy: number }
-  | { kind: 'resize'; corner: Corner; dx: number };
+  | { kind: 'resize'; corner: Corner; dx: number }
+  /** `h` is what its text needs at the width it has by now. */
+  | { kind: 'stretch'; side: Side; dx: number; h?: number };
+
+/** No card is narrower than its words, or its video, can do with. */
+const leastOf = (item: CanvasItemData): number | undefined =>
+  isTextItem(item) ? narrowest(item.text) : undefined;
+
+/** Its width alone. */
+function stretched(
+  item: CanvasItemData,
+  { side, dx, h = item.h }: Extract<Interaction, { kind: 'stretch' }>,
+  snapped: boolean
+): Rect {
+  const { x, y, w } = item;
+  return resizeSide({ x, y, w, h }, side, dx, snapped, leastOf(item));
+}
 
 /** A section being dragged: how far so far. */
 type SectionDrag = { id: string; dx: number; dy: number };
@@ -221,7 +244,8 @@ function freeRect(item: CanvasItemData, g: Interaction | null): Rect {
   if (!g) return { x: item.x, y: item.y, w: item.w, h: item.h };
   if (g.kind === 'move')
     return { x: item.x + g.dx, y: item.y + g.dy, w: item.w, h: item.h };
-  return resizeRectFree(item, g.corner, g.dx);
+  if (g.kind === 'stretch') return stretched(item, g, false);
+  return resizeRectFree(item, g.corner, g.dx, leastOf(item));
 }
 
 /** The snapped rect a gesture commits (and the ghost previews). */
@@ -233,7 +257,8 @@ function commitRect(item: CanvasItemData, g: Interaction): Rect {
       w: item.w,
       h: item.h,
     };
-  return resizeRect(item, g.corner, g.dx);
+  if (g.kind === 'stretch') return stretched(item, g, true);
+  return resizeRect(item, g.corner, g.dx, leastOf(item));
 }
 
 /** The canvas, once it is known how large it is: see openingCamera. */
@@ -376,9 +401,6 @@ function Canvas({
   // A section being dragged, by its first chunk.
   const [dragging, setDraggingState] = useState<SectionDrag | null>(null);
 
-  // What you last pressed or let go of, which stirs the dots around it.
-  const [touch, setTouch] = useState<Touch | null>(null);
-
   // The one in-flight settle animation (single interacting item at a time).
   const settle = {
     x: useSharedValue(0),
@@ -470,13 +492,10 @@ function Canvas({
       begin: (id: string) => {
         cancelSettle();
         setSelected(id);
-        setTouch({ id, by: PICK_UP });
         undoManager.stopCapturing();
       },
       beginSelected: () => {
         cancelSettle();
-        const { selectedId: id } = live.current;
-        if (id) setTouch({ id, by: PICK_UP });
         undoManager.stopCapturing();
       },
       moveBy: (changeX: number, changeY: number) => {
@@ -499,13 +518,33 @@ function Canvas({
             : { kind: 'resize', corner, dx }
         );
       },
+      stretchBy: (side: Side, changeX: number) => {
+        const g = live.current.interaction;
+        const dx = changeX / zoom.value;
+        setInteraction(
+          g?.kind === 'stretch' && g.side === side
+            ? { ...g, dx: g.dx + dx }
+            : { kind: 'stretch', side, dx }
+        );
+      },
+      /** As wide as its words: undoes a stretch you don't want any more. */
+      fitSelected: () => {
+        const { selectedId: id } = live.current;
+        if (!id) return;
+        undoManager.stopCapturing();
+        store.fitCard(canvasId, id);
+      },
+      /** The card being stretched is to be this high by now. */
+      follow: (_id: string, h: number) => {
+        const g = live.current.interaction;
+        if (g?.kind === 'stretch' && g.h !== h) setInteraction({ ...g, h });
+      },
       end: () => {
         const { selectedId: id, interaction: g, items: current } = live.current;
         setInteraction(null);
         if (!id || !g) return;
         const item = current[id];
         if (!item) return;
-        setTouch({ id, by: LET_GO });
         const free = freeRect(item, g);
         const commit = commitRect(item, g);
         if (
@@ -532,7 +571,6 @@ function Canvas({
         setSelected(null);
         setEditingId(null);
         undoManager.stopCapturing();
-        setTouch({ id, by: PICK_UP });
         setDragging({ id, dx: 0, dy: 0 });
       },
       moveSectionBy: (changeX: number, changeY: number) => {
@@ -548,7 +586,6 @@ function Canvas({
         const drag = live.current.dragging;
         if (!drag) return;
         setDragging(null);
-        setTouch({ id: drag.id, by: LET_GO });
         const [dx, dy] = [snap(drag.dx), snap(drag.dy)];
         if (dx || dy) store.moveSection(canvasId, drag.id, dx, dy);
       },
@@ -687,7 +724,6 @@ function Canvas({
         const section = id && !small ? undefined : sectionAt(e);
         if (!section?.note) return;
         setPressed({ id: section.id, at: Date.now() });
-        setTouch({ id: section.id, by: PICK_UP });
         open.current(section.note);
       });
     return Gesture.Simultaneous(pan, hold, pinch, deselect);
@@ -925,17 +961,6 @@ function Canvas({
         <CanvasDots
           size={viewport}
           start={opening}
-          boxes={settled ? boxes.map(({ rect }) => rect) : []}
-          touch={touch}
-          touched={boxes.findIndex(
-            ({ id, ids }) => id === touch?.id || ids.includes(touch?.id ?? '')
-          )}
-          drag={{
-            x: dragging?.dx ?? interaction?.dx ?? 0,
-            y:
-              dragging?.dy ??
-              (interaction?.kind === 'move' ? interaction.dy : 0),
-          }}
           tx={tx}
           ty={ty}
           zoom={zoom}
@@ -977,10 +1002,16 @@ function Canvas({
             onCancel={handlers.cancel}
             // Not while it's being dragged, resized or eased into place:
             // its height then belongs to the gesture.
+            stretching={
+              item.id === selectedId && interaction?.kind === 'stretch'
+            }
             onFitHeight={
-              (item.id === selectedId && interaction) || item.id === settlingId
-                ? undefined
-                : fitHeight
+              item.id === selectedId && interaction?.kind === 'stretch'
+                ? handlers.follow
+                : (item.id === selectedId && interaction) ||
+                    item.id === settlingId
+                  ? undefined
+                  : fitHeight
             }
             onDoubleTap={focusItem}
             editing={item.id === editingId}
@@ -1013,7 +1044,7 @@ function Canvas({
             color={theme.textSecondary}
           />
         )}
-        {settled && chromeRect && (
+        {settled && selectedItem && chromeRect && (
           <SelectionChrome
             rect={chromeRect}
             settling={selectedId !== null && selectedId === settlingId}
@@ -1023,6 +1054,11 @@ function Canvas({
             zoom={zoom}
             onBegin={handlers.beginSelected}
             onResizeBy={handlers.resizeBy}
+            // Only a note can: its words go over more lines, or fewer.
+            onStretchBy={
+              isTextItem(selectedItem) ? handlers.stretchBy : undefined
+            }
+            onFit={handlers.fitSelected}
             onEnd={handlers.end}
             onCancel={handlers.cancel}
             action={
@@ -1048,7 +1084,7 @@ function Canvas({
               },
             ]}
           >
-            <ArchiveIcon size={20} color={theme.textSecondary} />
+            <ArchiveIcon size={20} />
           </Tap>
         )}
         <ZoomControl

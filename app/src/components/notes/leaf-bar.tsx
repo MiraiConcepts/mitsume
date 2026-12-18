@@ -17,6 +17,7 @@ import { Tap } from '@/components/tap';
 import { ThemedView } from '@/components/themed-view';
 import { AccentColor, Spacing, theme } from '@/constants/theme';
 import { webCursor } from '@/utils/web-cursor';
+import { iconLabel } from '@/notes/leaf-icon-name';
 
 import type { LeafMeta } from '@/notes/types';
 
@@ -134,7 +135,7 @@ export function LeafBar({
           <LeafButton
             key={leaf.id}
             leaf={leaf}
-            label={`Leaf ${index + 1} of ${leaves.length}, ${leaf.icon}`}
+            label={`Leaf ${index + 1} of ${leaves.length}, ${iconLabel(leaf.icon)}`}
             active={leaf.id === activeId}
             dragging={leaf.id === drag?.id}
             offset={offsetAt(index)}
@@ -179,10 +180,7 @@ export function LeafBar({
             style={styles.button}
           >
             {page === name && <View style={styles.open} />}
-            <Icon
-              size={ICON}
-              color={page === name ? AccentColor : theme.textSecondary}
-            />
+            <Icon size={ICON} />
           </Tap>
         ))}
       </View>
@@ -291,11 +289,7 @@ function LeafButton({
         collapsable={false}
       >
         {active && <View style={styles.open} />}
-        <LeafIcon
-          name={leaf.icon}
-          size={ICON}
-          color={active ? AccentColor : theme.textSecondary}
-        />
+        <LeafIcon name={leaf.icon} size={ICON} />
       </View>
     </GestureDetector>
   );

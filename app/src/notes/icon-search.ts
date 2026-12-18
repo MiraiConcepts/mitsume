@@ -1,6 +1,9 @@
 import { LeafIconBodies } from '@/constants/icon-paths';
 
+import { moreName } from './leaf-icon-name';
+
 import type { LeafIconName } from '@/constants/icon-paths';
+import type { MoreIcons } from './more-icons';
 
 const ICONS = Object.keys(LeafIconBodies) as LeafIconName[];
 
@@ -53,7 +56,7 @@ const WORDS: Record<LeafIconName, string> = {
   pizza: 'food eat takeaway italian slice',
   soup: 'food cook cooking pot stew recipe bowl',
   cake: 'birthday baking bake dessert party sweet',
-  apple: 'fruit food diet healthy groceries',
+  apple: 'cherries cherry fruit food diet healthy groceries',
   wine: 'glass drink bar alcohol cocktail',
   fish: 'fishing seafood sushi aquarium pet',
   gym: 'fitness workout weights exercise sport dumbbell',
@@ -77,7 +80,7 @@ const WORDS: Record<LeafIconName, string> = {
   rocket: 'launch startup space project ship',
   laptop: 'computer tech work pc',
   game: 'gaming controller play console video',
-  chess: 'board game strategy play pawn',
+  chess: 'horse knight animal board game strategy play pawn',
   dice: 'board game play luck random tabletop',
   headphones: 'audio podcast music listen',
   microphone: 'sing karaoke podcast record voice speech',
@@ -98,18 +101,35 @@ const WORDS: Record<LeafIconName, string> = {
   bolt: 'lightning energy power electric fast',
 };
 
+/** Of the ones only found by searching, as many as are worth looking through. */
+const MOST_MORE = 60;
+
 /**
- * The icons that fit what you typed: each word of it has to start one of the
- * icon's. Those called that come before those only meant by it.
+ * The icons that fit what you typed, by stored name: each word of it has to
+ * start one of the icon's. Those called that come before those only meant by
+ * it, and the app's own before `more` of them, which show only once you type.
  */
-export function searchIcons(query: string): LeafIconName[] {
+export function searchIcons(
+  query: string,
+  more: MoreIcons | null = null
+): string[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (words: string[]) =>
     terms.every((term) => words.some((word) => word.startsWith(term)));
-  const called = ICONS.filter((name) => fits([name]));
-  const meant = ICONS.filter(
-    (name) =>
-      !called.includes(name) && fits([name, ...WORDS[name].split(/[ -]/)])
-  );
-  return [...called, ...meant];
+  const search = <T extends string>(
+    names: readonly T[],
+    wordsOf: (name: T) => string
+  ): T[] => {
+    const called = names.filter((name) => fits(name.split('-')));
+    const meant = names.filter(
+      (name) =>
+        !called.includes(name) &&
+        fits([...name.split('-'), ...wordsOf(name).split(/[ -]/)])
+    );
+    return [...called, ...meant];
+  };
+  const own = search(ICONS, (name) => WORDS[name]);
+  if (!more || terms.length === 0) return own;
+  const others = search(Object.keys(more), (name) => more[name][1]);
+  return [...own, ...others.slice(0, MOST_MORE).map(moreName)];
 }

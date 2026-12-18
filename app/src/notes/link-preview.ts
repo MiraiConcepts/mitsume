@@ -7,6 +7,8 @@ export type LinkPreview = {
   title: string | null;
   site: string | null;
   image: string | null;
+  /** The site's logo; a server from before it was sent doesn't. */
+  icon?: string | null;
 };
 
 /** A link still being typed is a new address with every key: wait for it. */

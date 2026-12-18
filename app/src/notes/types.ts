@@ -26,6 +26,8 @@ type Placed = {
   section?: boolean;
   /** You dragged or resized it: Tidy leaves the cards of its section be. */
   placed?: boolean;
+  /** You gave it its width: a long note then isn't widened by itself. */
+  sized?: boolean;
 };
 
 /**

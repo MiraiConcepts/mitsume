@@ -13,3 +13,10 @@ body {
   color-scheme: dark;
   background-color: #1e1d24;
 }
+
+/* The browser's own would show a note's words in the field, in black, under
+ * the ones drawn over them (components/notes/note-look.tsx). */
+textarea::selection {
+  color: currentcolor;
+  background-color: rgb(91 157 255 / 40%);
+}

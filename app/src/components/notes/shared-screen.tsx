@@ -7,6 +7,9 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 import { useDismiss } from '@/hooks/use-dismiss';
+import { iconLabel } from '@/notes/leaf-icon-name';
+
+import { PageTitle } from './page-title';
 
 import type { LeafMeta } from '@/notes/types';
 
@@ -41,20 +44,20 @@ export function SharedScreen({
           },
         ]}
       >
-        <ThemedText style={styles.title}>
+        <PageTitle>
           {count === 1
             ? 'Add it to which leaf?'
             : `Add ${count} to which leaf?`}
-        </ThemedText>
+        </PageTitle>
         <View style={styles.leaves}>
           {leaves.map(({ id, icon }) => (
             <Tap
               key={id}
-              accessibilityLabel={`Add to ${icon}`}
+              accessibilityLabel={`Add to ${iconLabel(icon)}`}
               onPress={() => onPick(id)}
               style={[styles.leaf, { borderColor: theme.border }]}
             >
-              <LeafIcon name={icon} size={28} color={theme.text} />
+              <LeafIcon name={icon} size={28} />
             </Tap>
           ))}
         </View>
@@ -78,10 +81,6 @@ const styles = StyleSheet.create({
   page: {
     paddingLeft: Spacing.four,
     gap: Spacing.four,
-  },
-  title: {
-    fontSize: 22,
-    lineHeight: 28,
   },
   leaves: {
     flexDirection: 'row',

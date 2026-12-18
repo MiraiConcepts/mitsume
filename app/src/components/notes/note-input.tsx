@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { Platform, TextInput } from 'react-native';
 
 import {
@@ -22,7 +22,7 @@ import type { TextInputProps } from 'react-native';
  * The text field every note is typed in, in the notes and on a card. It adds
  * what typing a note needs on top of a plain field: lists that continue on
  * Enter, `[]` + Space for a task box, and the keyboard shortcuts. `value` is
- * the note's Markdown; in the field its task boxes are blank, for TaskBoxes
+ * the note's Markdown; in the field its task boxes are blank, for NoteLook
  * to draw over, and every position is the same in both.
  */
 export function NoteInput({
@@ -30,14 +30,16 @@ export function NoteInput({
   value,
   onChangeText,
   onKeyPress,
-  onSelectionChange,
+  onCaret,
   onFocus,
   onBlur,
   ...props
-}: Omit<TextInputProps, 'value' | 'onChangeText'> & {
+}: Omit<TextInputProps, 'value' | 'onChangeText' | 'onSelectionChange'> & {
   ref?: Ref<TextInput>;
   value: string;
   onChangeText: (text: string) => void;
+  /** Where the caret is now; on web along with the text typed there. */
+  onCaret: (caret: Selection) => void;
 }) {
   const hub = useEditorHub();
   const field = useRef<TextInput>(null);
@@ -89,6 +91,14 @@ export function NoteInput({
   };
 
   const shown = showBoxes(value);
+  // Where the caret goes once the field's text has been replaced, which loses
+  // it: before anything more can be typed.
+  const lost = useRef<Selection | null>(null);
+  useLayoutEffect(() => {
+    if (lost.current && field.current)
+      setCaret(field.current, lost.current.start, lost.current.end);
+    lost.current = null;
+  });
   useCopyBoxes(field, () => live.current.value);
   const onChange = (typed: string) => {
     const next = readBoxes(value, typed);
@@ -98,16 +108,16 @@ export function NoteInput({
         : assistChange(value, next, caret.current?.start ?? null);
     if (assisted && field.current)
       applyEdit(field.current, next, assisted, onChangeText);
-    else onChangeText(next);
-    const at = caretOf(field.current);
-    if (!at) return;
-    // On web, once drawn: a box pasted as Markdown has gone blank, which loses
-    // the caret, and undo leaves what it brought back selected, untold.
-    const blanked = showBoxes(next) !== typed;
-    requestAnimationFrame(() => {
-      if (blanked && field.current) setCaret(field.current, at.start, at.end);
-      keepOutOfBoxes();
-    });
+    else {
+      // On web, a box pasted as Markdown goes blank.
+      if (showBoxes(next) !== typed) lost.current = caretOf(field.current);
+      onChangeText(next);
+    }
+    const now = caretOf(field.current);
+    if (!now) return;
+    onCaret(now);
+    // On web, once drawn: undo leaves what it brought back selected, untold.
+    requestAnimationFrame(keepOutOfBoxes);
   };
 
   return (
@@ -141,7 +151,7 @@ export function NoteInput({
       }}
       onSelectionChange={(e) => {
         caret.current = e.nativeEvent.selection;
-        onSelectionChange?.(e);
+        onCaret(caretOf(field.current) ?? e.nativeEvent.selection);
         // Android tells before the text the caret is in has come through.
         if (Platform.OS === 'web') keepOutOfBoxes();
         else requestAnimationFrame(keepOutOfBoxes);

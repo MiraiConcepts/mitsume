@@ -8,7 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
 import { webCursor } from '@/utils/web-cursor';
 
-import type { Corner, Rect } from '@/notes/canvas-math';
+import type { Corner, Rect, Side } from '@/notes/canvas-math';
 import type { SettleRect } from './settle';
 import type { SharedValue } from 'react-native-reanimated';
 import type { ViewStyle } from 'react-native';
@@ -19,8 +19,15 @@ const HANDLE_SIZE = 12;
 /** Extra touch target around each handle (fingers need ~2× a mouse). */
 const HANDLE_HIT_SLOP = 10;
 const BORDER_WIDTH = 2;
+/** A side's handle: a short bar, and how far from the side you can grab it. */
+const GRIP_WIDTH = 6;
+const GRIP_HEIGHT = 28;
+const GRAB_OUT = 10;
+/** Little, as what is at the edge of a note (a task's box) is to be pressed. */
+const GRAB_IN = 4;
 
 const CORNERS: Corner[] = ['nw', 'ne', 'sw', 'se'];
+const SIDES: Side[] = ['w', 'e'];
 
 /**
  * Selection border + corner resize handles, positioned in SCREEN space
@@ -38,6 +45,8 @@ export function SelectionChrome({
   zoom,
   onBegin,
   onResizeBy,
+  onStretchBy,
+  onFit,
   onEnd,
   onCancel,
   action,
@@ -52,6 +61,10 @@ export function SelectionChrome({
   onResizeBy: (corner: Corner, changeX: number) => void;
   onEnd: () => void;
   onCancel: () => void;
+  /** A side was dragged, for a card that can change its width alone. */
+  onStretchBy?: (side: Side, changeX: number) => void;
+  /** A side was double-clicked: make it as wide as its words. */
+  onFit: () => void;
   /** Something to do with the card, as a button in its corner. */
   action?: { label: string; onPress: () => void };
 }) {
@@ -73,6 +86,18 @@ export function SelectionChrome({
 
   return (
     <Animated.View style={[styles.chrome, animated]} pointerEvents="box-none">
+      {onStretchBy &&
+        SIDES.map((side) => (
+          <SideHandle
+            key={side}
+            side={side}
+            onBegin={onBegin}
+            onStretchBy={onStretchBy}
+            onFit={onFit}
+            onEnd={onEnd}
+            onCancel={onCancel}
+          />
+        ))}
       {CORNERS.map((corner) => (
         <CornerHandle
           key={corner}
@@ -97,6 +122,56 @@ export function SelectionChrome({
         </Tap>
       )}
     </Animated.View>
+  );
+}
+
+/** All along a side, with a bar halfway to show that it's there. */
+function SideHandle({
+  side,
+  onBegin,
+  onStretchBy,
+  onFit,
+  onEnd,
+  onCancel,
+}: {
+  side: Side;
+  onBegin: () => void;
+  onStretchBy: (side: Side, changeX: number) => void;
+  onFit: () => void;
+  onEnd: () => void;
+  onCancel: () => void;
+}) {
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .minDistance(1)
+      .hitSlop({ horizontal: HANDLE_HIT_SLOP })
+      .runOnJS(true)
+      .onBegin(onBegin)
+      .onChange((e) => onStretchBy(side, e.changeX))
+      .onEnd(onEnd)
+      .onFinalize(onCancel);
+    const twice = Gesture.Tap()
+      .numberOfTaps(2)
+      .hitSlop({ horizontal: HANDLE_HIT_SLOP })
+      .runOnJS(true)
+      .onEnd((_e, success) => {
+        if (success) onFit();
+      });
+    return Gesture.Simultaneous(pan, twice);
+  }, [side, onBegin, onStretchBy, onFit, onEnd, onCancel]);
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        style={[
+          styles.side,
+          side === 'w' ? styles.west : styles.east,
+          webCursor('ew-resize'),
+        ]}
+        collapsable={false}
+      >
+        <View style={styles.grip} />
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -165,6 +240,32 @@ const styles = StyleSheet.create({
     width: HANDLE_SIZE,
     height: HANDLE_SIZE,
     backgroundColor: AccentColor,
+  },
+  side: {
+    position: 'absolute',
+    top: HANDLE_SIZE / 2,
+    bottom: HANDLE_SIZE / 2,
+    width: GRAB_OUT + GRAB_IN,
+    justifyContent: 'center',
+  },
+  // The bar is centred on the border, as the corners are.
+  west: {
+    left: -GRAB_OUT,
+    alignItems: 'flex-end',
+    paddingRight: GRAB_IN - GRIP_WIDTH / 2,
+  },
+  east: {
+    right: -GRAB_OUT,
+    alignItems: 'flex-start',
+    paddingLeft: GRAB_IN - GRIP_WIDTH / 2,
+  },
+  grip: {
+    width: GRIP_WIDTH,
+    height: GRIP_HEIGHT,
+    maxHeight: '50%',
+    borderRadius: GRIP_WIDTH / 2,
+    backgroundColor: AccentColor,
+    pointerEvents: 'none',
   },
   // Inside the border: Android gives no touches to what sticks out.
   action: {

@@ -4,39 +4,30 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { PlayIcon } from '@/components/icons';
-import { ThemedText } from '@/components/themed-text';
-import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
-import { WIDE } from '@/notes/canvas-math';
+import { Spacing, theme } from '@/constants/theme';
+import { LONG_WIDTH } from '@/notes/canvas-math';
+import { LINK_SIZE, linkHeight, pictureHeight } from '@/notes/fit-text';
 import { thumbnailUrl, useVideoTitle, watchUrl } from '@/notes/youtube';
 
+import { CardWords } from './card-words';
 import { PLAYS_HERE, VideoPlayer } from './video-player';
 
-import type { Size } from '@/notes/canvas-math';
 import type { Video } from '@/notes/links';
 import type { ViewStyle } from 'react-native';
 
-/** The title bar: what you drag the card by once the video plays. */
-const BAR = 40;
-const PLAY = 64;
-
-const heightFor = (width: number) => Math.round((width * 9) / 16);
-
-/** A video card's size: never narrower than is worth watching. */
-export function videoSize(width: number): Size {
-  const w = Math.max(width, WIDE);
-  return { w, h: heightFor(w) + BAR };
-}
+const PLAY = 40;
 
 /**
- * The card of a note that is only a YouTube link: its title over the picture,
- * and a button that plays it right there. The player loads on that press and
+ * The card of a note that is only a YouTube link: its picture, with a
+ * button that plays it right there, over its title. The player loads on that press and
  * then keeps the clicks on the picture to itself. `onFit` hears the size it
- * needs whenever the card's differs (see videoSize).
+ * needs whenever the card's differs.
  */
 export function VideoCard({
   video,
   width,
   height,
+  sized,
   onFit,
   onPlay,
   onOpen,
@@ -44,6 +35,8 @@ export function VideoCard({
   video: Video;
   width: number;
   height: number;
+  /** You chose its width. */
+  sized?: boolean;
   onFit?: (height: number, width?: number) => void;
   /** It starts playing here. */
   onPlay: () => void;
@@ -52,7 +45,9 @@ export function VideoCard({
 }) {
   const title = useVideoTitle(video.id);
   const [playing, setPlaying] = useState(false);
-  const { w, h } = videoSize(width);
+  // They came twice as wide once: what you didn't size yourself is as any link.
+  const w = !sized && width === LONG_WIDTH ? LINK_SIZE.w : width;
+  const h = linkHeight(w);
   useEffect(() => {
     if (!onFit || (w === width && h === height)) return;
     if (w === width) onFit(h);
@@ -75,12 +70,7 @@ export function VideoCard({
 
   return (
     <View style={styles.card}>
-      <View style={styles.bar}>
-        <ThemedText numberOfLines={1} style={styles.title}>
-          {title ?? 'YouTube'}
-        </ThemedText>
-      </View>
-      <View style={[styles.picture, { height: heightFor(width) }]}>
+      <View style={[styles.picture, { height: pictureHeight(width) }]}>
         {playing ? (
           <VideoPlayer video={video} width={width} />
         ) : (
@@ -96,12 +86,17 @@ export function VideoCard({
                 aria-label={title ? `Play ${title}` : 'Play video'}
                 style={[styles.play, webPointer]}
               >
-                <PlayIcon size={36} color={OnAccentColor} />
+                <PlayIcon size={22} color={theme.text} />
               </View>
             </GestureDetector>
           </>
         )}
       </View>
+      <CardWords
+        title={title ?? 'YouTube video'}
+        site="YouTube"
+        onOpen={() => onOpen(watchUrl(video))}
+      />
     </View>
   );
 }
@@ -113,17 +108,8 @@ const webPointer = Platform.select({
 const styles = StyleSheet.create({
   card: {
     width: '100%',
+    height: '100%',
     pointerEvents: 'box-none',
-  },
-  bar: {
-    height: BAR,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.two + Spacing.one,
-    pointerEvents: 'none',
-  },
-  title: {
-    fontSize: 20,
-    lineHeight: 28,
   },
   picture: {
     overflow: 'hidden',
@@ -140,7 +126,8 @@ const styles = StyleSheet.create({
     width: PLAY,
     height: PLAY,
     borderRadius: Spacing.one,
-    backgroundColor: AccentColor,
+    // Dark, and see-through: the picture is what you came for.
+    backgroundColor: 'rgba(21,20,26,0.8)',
     alignItems: 'center',
     justifyContent: 'center',
   },

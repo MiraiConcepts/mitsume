@@ -3,7 +3,14 @@
  * a drag. They run on events, not in render, which the rule can't see.
  */
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -16,8 +23,15 @@ import {
   theme,
 } from '@/constants/theme';
 import { tallest, textCardSize } from '@/notes/canvas-math';
+import {
+  CARD_FONT,
+  CARD_LINE,
+  CARD_PADDING,
+  linkHeight,
+} from '@/notes/fit-text';
 import { soleLink, videoOf } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
+import { noteLook } from '@/notes/note-look';
 import { showBoxes } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
@@ -30,11 +44,12 @@ import { caretOf, setCaret } from './field-caret';
 import { FileCard, openOrSay } from './file-card';
 import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
-import { TaskBoxes } from './task-boxes';
+import { NoteLook, noCaret, undrawn } from './note-look';
 import { cardMark } from './use-photo-menu';
-import { VideoCard, videoSize } from './video-card';
+import { VideoCard } from './video-card';
 
 import type { Rect } from '@/notes/canvas-math';
+import type { Selection } from '@/notes/text-edit';
 import type { CanvasItem as CanvasItemData } from '@/notes/types';
 import type { SettleRect } from './settle';
 import type { SharedValue } from 'react-native-reanimated';
@@ -68,6 +83,7 @@ export function CanvasItem({
   onMoveBy,
   onEnd,
   onCancel,
+  stretching = false,
   onFitHeight,
   onDoubleTap,
   editing = false,
@@ -90,6 +106,8 @@ export function CanvasItem({
   onMoveBy: (changeX: number, changeY: number) => void;
   onEnd: () => void;
   onCancel: () => void;
+  /** Its side is being dragged: its text is laid out anew as it goes. */
+  stretching?: boolean;
   /** A card needs this height, and width if given (absent mid-gesture). */
   onFitHeight?: (id: string, height: number, width?: number) => void;
   onDoubleTap: (id: string) => void;
@@ -173,8 +191,9 @@ export function CanvasItem({
         {isTextItem(item) ? (
           <TextCard
             text={item.text}
-            width={item.w}
-            height={item.h}
+            width={stretching ? rect.w : item.w}
+            height={stretching ? rect.h : item.h}
+            sized={stretching || item.sized}
             editing={editing}
             onFit={fit}
             onEdit={(text) => onEdit(item.id, text)}
@@ -216,12 +235,7 @@ function ImageCard({ hash }: { hash: string }) {
   );
 }
 
-/** Card text never shrinks: a long note makes its card taller instead. */
-const FONT_SIZE = 25;
-const LINE_HEIGHT = 1.4;
 const TASK_SIZE = 26;
-/** None at the sides: it lines up with the photos of its section. */
-const CARD_PADDING = Spacing.one;
 
 /** The height a text card needs for text `textHeight` tall, and at `least`. */
 const fitHeight = (least: number, textHeight: number): number =>
@@ -239,6 +253,7 @@ function TextCard({
   text,
   width,
   height,
+  sized,
   editing,
   onFit,
   onEdit,
@@ -251,6 +266,8 @@ function TextCard({
   text: string;
   width: number;
   height: number;
+  /** You chose its width. */
+  sized?: boolean;
   editing: boolean;
   onFit?: (height: number, width?: number) => void;
   onEdit: (text: string) => void;
@@ -262,23 +279,33 @@ function TextCard({
 }) {
   const link = useMemo(() => soleLink(text), [text]);
   const video = useMemo(() => link && videoOf(link), [link]);
+  // The text as last laid out, and how wide the card was for that.
+  const [laid, setLaid] = useState({ width: 0, height: 0 });
+  const measure = (e: {
+    nativeEvent: { layout: { width: number; height: number } };
+  }) => {
+    const { width: w, height: h } = e.nativeEvent.layout;
+    setLaid({ width: w, height: h });
+  };
+  // A link's card keeps its shape while you edit it.
+  const needed = fitHeight(link ? linkHeight(width) : 0, laid.height);
   // How many lines of it are only in the notes.
-  const [beyond, setBeyond] = useState(0);
-  const measure = (e: { nativeEvent: { layout: { height: number } } }) => {
-    // A video's card keeps its shape while you edit the link.
-    const least = video ? videoSize(width).h : 0;
-    const needed = fitHeight(least, e.nativeEvent.layout.height);
+  const over = needed - tallest(width);
+  const beyond =
+    editing || over <= 0 ? 0 : Math.ceil(over / (CARD_FONT * CARD_LINE));
+  // Also once it may again after a drag, when the text was laid out before.
+  useLayoutEffect(() => {
+    // Not by how the text was at another width: that can shove other cards.
+    if (!onFit || Math.abs(laid.width - width) > 1) return;
+    // Those go by their width alone, unless you write in them.
+    if (link && !editing) return;
     // All of it while you write in it, as you can't scroll there.
-    const size =
-      editing || video ? { w: width, h: needed } : textCardSize(width, needed);
-    const over = needed - tallest(width);
-    setBeyond(
-      editing || over <= 0 ? 0 : Math.ceil(over / (FONT_SIZE * LINE_HEIGHT))
-    );
-    if (!onFit) return;
+    const size = editing
+      ? { w: width, h: needed }
+      : textCardSize(width, needed, sized);
     if (size.w !== width) onFit(size.h, size.w);
     else if (size.h !== height) onFit(size.h);
-  };
+  }, [onFit, laid, needed, width, height, sized, editing, link]);
   return (
     <ThemedView
       type="backgroundElement"
@@ -297,7 +324,6 @@ function TextCard({
           <CardEditor
             text={text}
             color={theme.text}
-            background={theme.backgroundElement}
             onEdit={onEdit}
             onEditEnd={onEditEnd}
           />
@@ -309,6 +335,7 @@ function TextCard({
           video={video}
           width={width}
           height={height}
+          sized={sized}
           onFit={onFit}
           onPlay={onPlay}
           onOpen={onOpen}
@@ -335,8 +362,8 @@ function TextCard({
           <View onLayout={measure}>
             <CardMarkdown
               text={text}
-              fontSize={FONT_SIZE}
-              lineHeight={FONT_SIZE * LINE_HEIGHT}
+              fontSize={CARD_FONT}
+              lineHeight={CARD_FONT * CARD_LINE}
               onToggle={onToggle}
               onOpen={onOpen}
             />
@@ -354,17 +381,18 @@ function TextCard({
 function CardEditor({
   text,
   color,
-  background,
   onEdit,
   onEditEnd,
 }: {
   text: string;
   color: string;
-  background: string;
   onEdit: (text: string) => void;
   onEditEnd: () => void;
 }) {
   const field = useRef<TextInput>(null);
+  const look = useMemo(() => noteLook(text), [text]);
+  const [caretAt, setCaretAt] = useState<Selection | null>(null);
+  const [ownCaret, setOwnCaret] = useState(false);
   // As if typed, so the caret stays where it is.
   const toggle = (line: number) => {
     const next = toggleTask(text, line);
@@ -388,6 +416,8 @@ function CardEditor({
         value={text}
         onChangeText={onEdit}
         onBlur={onEditEnd}
+        onCaret={setCaretAt}
+        caretHidden={ownCaret}
         onKeyPress={(e) => {
           if (e.nativeEvent.key === 'Escape') field.current?.blur();
         }}
@@ -395,13 +425,21 @@ function CardEditor({
         scrollEnabled={false}
         textAlignVertical="top"
         textBreakStrategy="simple"
-        style={[styles.text, styles.field, { color }]}
+        style={[
+          styles.text,
+          styles.field,
+          { color },
+          look.drawn && undrawn,
+          ownCaret && noCaret,
+        ]}
       />
-      <TaskBoxes
-        text={text}
-        style={styles.text}
+      <NoteLook
+        look={look}
+        field={field}
+        caret={caretAt}
+        onOwnCaret={setOwnCaret}
+        style={[styles.text, { color }]}
         size={TASK_SIZE}
-        background={background}
         onToggle={toggle}
       />
     </View>
@@ -465,8 +503,8 @@ const styles = StyleSheet.create({
   },
   text: {
     fontFamily: FontFamily,
-    fontSize: FONT_SIZE,
-    lineHeight: FONT_SIZE * LINE_HEIGHT,
+    fontSize: CARD_FONT,
+    lineHeight: CARD_FONT * CARD_LINE,
   },
   hidden: {
     position: 'absolute',

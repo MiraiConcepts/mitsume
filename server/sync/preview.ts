@@ -25,6 +25,8 @@ export type Preview = {
   title: string | null;
   site: string | null;
   image: string | null;
+  /** The site's logo, for where a page has no picture. */
+  icon: string | null;
 };
 
 const TIMEOUT_MS = 6_000;
@@ -127,8 +129,14 @@ const request = (url: URL, signal: AbortSignal): Promise<IncomingMessage> =>
     ).on('error', reject);
   });
 
-/** The start of a page, unpacked: up to the end of its head, or MAX_BYTES. */
-async function readHead(response: IncomingMessage): Promise<Buffer> {
+/**
+ * The start of a page, unpacked: up to the end of its head or, if it's the
+ * `whole` page we need, of that; never more than MAX_BYTES.
+ */
+async function readPage(
+  response: IncomingMessage,
+  whole: boolean,
+): Promise<Buffer> {
   const unpack = {
     gzip: createGunzip,
     br: createBrotliDecompress,
@@ -148,7 +156,7 @@ async function readHead(response: IncomingMessage): Promise<Buffer> {
       chunks.push(chunk);
       size += chunk.length;
       const text = tail + chunk.toString('latin1');
-      if (size >= MAX_BYTES || /<\/head/i.test(text)) break;
+      if (size >= MAX_BYTES || (!whole && /<\/head/i.test(text))) break;
       tail = text.slice(-8);
     }
   } finally {
@@ -244,11 +252,21 @@ function readTag(
   return { attributes, end: at + 1 };
 }
 
+/** How good an icon is at the size of a logo; 0 for one that won't do. */
+function iconWorth(attributes: Map<string, string>): number {
+  const rel = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+  if (rel.some((word) => word.startsWith('apple-touch-icon'))) return 1000;
+  if (!rel.includes('icon')) return 0;
+  const size = Number(/^\d{1,4}/.exec(attributes.get('sizes') ?? '')?.[0] ?? 0);
+  return 1 + Math.min(size, 900);
+}
+
 /** What a page says about itself in its head. */
 export function parsePage(html: string, page: URL): Preview {
   const meta = new Map<string, string>();
   const lower = html.toLowerCase();
   let title: string | undefined;
+  let logo = { href: '/favicon.ico', worth: 0 };
   let at = 0;
   for (;;) {
     at = html.indexOf('<', at);
@@ -272,6 +290,11 @@ export function parsePage(html: string, page: URL): Preview {
       )?.toLowerCase();
       const content = attributes.get('content');
       if (key && content && !meta.has(key)) meta.set(key, content);
+    } else if (name === 'link') {
+      const href = attributes.get('href');
+      const worth = href ? iconWorth(attributes) : 0;
+      if (href && href.length <= 2048 && worth > logo.worth)
+        logo = { href, worth };
     } else if (name === 'script' || name === 'style' || name === 'title') {
       // Their contents are text, whatever tags it seems to hold.
       const close = lower.indexOf(`</${name}`, at);
@@ -287,22 +310,73 @@ export function parsePage(html: string, page: URL): Preview {
     meta.get('og:image:url') ??
     meta.get('twitter:image') ??
     meta.get('twitter:image:src');
-  let image: string | null = null;
-  if (picture && picture.length <= 2048) {
-    // The app is on https, where a plain http picture wouldn't load.
-    const url = allowedUrl(unescape(picture.trim()), page);
-    if (url?.protocol === 'https:') image = url.href;
-  }
+  // The app is on https, where a plain http picture wouldn't load.
+  const secure = (address: string): string | null => {
+    const url = allowedUrl(unescape(address.trim()), page);
+    return url?.protocol === 'https:' ? url.href : null;
+  };
   return {
     title: clean(meta.get('og:title') ?? meta.get('twitter:title') ?? title),
     site: clean(meta.get('og:site_name')),
-    image,
+    image: picture && picture.length <= 2048 ? secure(picture) : null,
+    icon: secure(logo.href),
   };
+}
+
+const isOn = (url: URL, site: string): boolean =>
+  url.hostname === site || url.hostname.endsWith(`.${site}`);
+
+/**
+ * The picture in a Wikipedia article's box of facts. Its head has none when
+ * that isn't free to use, as with a poster or a logo.
+ */
+export function factsPicture(html: string, page: URL): string | null {
+  const box = html.indexOf('infobox-image');
+  const at = box < 0 ? -1 : html.indexOf('<img', box);
+  // Further on it is some other picture.
+  if (at < 0 || at - box > 2000) return null;
+  const src = readTag(html, at + 4).attributes.get('src');
+  const url = src ? allowedUrl(unescape(src), page) : null;
+  return url?.protocol === 'https:' ? url.href : null;
+}
+
+const REDDIT_ICON =
+  'https://www.redditstatic.com/shreddit/assets/favicon/192x192.png';
+
+/** Reddit shows us no posts, but does tell what one is called. */
+export function redditAsk(url: URL): URL | null {
+  if (!isOn(url, 'reddit.com') || !/\/comments\//.test(url.pathname)) return null;
+  const ask = new URL('https://www.reddit.com/oembed');
+  ask.searchParams.set('url', `https://www.reddit.com${url.pathname}`);
+  return ask;
+}
+
+export function parseReddit(json: string): Preview | null {
+  const { title } = JSON.parse(json) as { title?: unknown };
+  if (typeof title !== 'string' || !title) return null;
+  return { title: clean(title), site: 'Reddit', image: null, icon: REDDIT_ICON };
+}
+
+async function fetchReddit(
+  ask: URL,
+  signal: AbortSignal,
+): Promise<Preview | null> {
+  const response = await request(ask, signal);
+  if (response.statusCode !== 200) {
+    response.destroy();
+    return null;
+  }
+  return parseReddit((await readPage(response, true)).toString());
 }
 
 async function fetchPreview(address: string): Promise<Preview | null> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let url = allowedUrl(address);
+  const ask = url && redditAsk(url);
+  if (ask) {
+    const found = await fetchReddit(ask, signal).catch(() => null);
+    if (found) return found;
+  }
   for (let hop = 0; url && hop <= MAX_REDIRECTS; hop += 1) {
     const response = await request(url, signal);
     const status = response.statusCode ?? 0;
@@ -316,7 +390,11 @@ async function fetchPreview(address: string): Promise<Preview | null> {
       response.destroy();
       return null;
     }
-    return parsePage(decode(await readHead(response), type), url);
+    const wiki = isOn(url, 'wikipedia.org');
+    const html = decode(await readPage(response, wiki), type);
+    const preview = parsePage(html, url);
+    if (wiki) preview.image ??= factsPicture(html, url);
+    return preview;
   }
   return null;
 }
