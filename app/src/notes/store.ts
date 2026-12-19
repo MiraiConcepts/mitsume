@@ -522,7 +522,10 @@ export function createNotesStore(doc: Y.Doc) {
     yItem.set('x', 0);
     yItem.set('y', 0);
     // A link's card is as high from the start, so that it's placed for good.
-    const { w, h } = soleLink(text) ? LINK_SIZE : { w: SLOT, h: LINE_CARD };
+    // A note is as wide as its longest line wants, from a slot to two.
+    const { w, h } = soleLink(text)
+      ? LINK_SIZE
+      : { w: text ? fitText(text).w : SLOT, h: LINE_CARD };
     yItem.set('w', w);
     yItem.set('h', h);
     yItem.set('z', nextZ(leafId));
@@ -570,13 +573,47 @@ export function createNotesStore(doc: Y.Doc) {
     const text = textOf(leafId, id);
     if (!text || text.toString() === next) return;
     doc.transact(() => {
-      if (text.length > 0) return applyText(text, next);
+      if (text.length > 0) {
+        applyText(text, next);
+        const wide = (itemsMapFor(leafId).get(id)?.get('w') as number) > SLOT;
+        if (widthFor(leafId, id, next) !== null || (wide && soleLink(next)))
+          withRoom(leafId, () => widen(leafId, id, next));
+        return;
+      }
       // It gets a card: where it was to go can have been taken since.
       withRoom(leafId, (tidy) => {
         applyText(text, next);
+        widen(leafId, id, next);
         placeCard(leafId, id, tidy);
       });
     }, TYPING_ORIGIN);
+  };
+
+  /**
+   * The width a note's card should grow to for these words, so that its
+   * longest line (a heading, say) is on one: null when it is wide enough, or
+   * when its width is yours (`sized`, or narrower than it comes). It only
+   * ever grows as you write; Fit and Tidy bring it back in.
+   */
+  const widthFor = (leafId: string, id: string, words: string) => {
+    const yItem = itemsMapFor(leafId).get(id);
+    if (!yItem || yItem.get('sized') || soleLink(words)) return null;
+    const w = yItem.get('w') as number;
+    const want = fitText(words).w;
+    return w >= SLOT && want > w ? want : null;
+  };
+  const widen = (leafId: string, id: string, words: string) => {
+    const yItem = itemsMapFor(leafId).get(id);
+    const w = widthFor(leafId, id, words);
+    if (w !== null) yItem!.set('w', w);
+    // Typed out, an address was widened as words: as a link it is a link's.
+    else if (
+      yItem &&
+      soleLink(words) &&
+      !yItem.get('sized') &&
+      (yItem.get('w') as number) > LINK_SIZE.w
+    )
+      yItem.set('w', LINK_SIZE.w);
   };
 
   /**
@@ -839,6 +876,12 @@ export function createNotesStore(doc: Y.Doc) {
     const ids = images.map(() => createNoteId());
     transactUI(() => {
       withRoom(leafId, (tidy) => {
+        // Blank lines at the end of the note they follow would be a gap
+        // between it and them.
+        const above = !blank && note ? textOf(leafId, note) : null;
+        const written = above?.toString() ?? '';
+        const kept = written.replace(/(\n[ \t]*)+$/, '');
+        if (above && kept !== written && kept !== '') applyText(above, kept);
         images.forEach((image, i) => {
           const item: ImageItem = {
             ...image,
@@ -1035,6 +1078,41 @@ export function createNotesStore(doc: Y.Doc) {
     while (to < rows.length && !rows[to].starts) to += 1;
     return rows.slice(Math.max(from, 0), to).flatMap(({ ids }) => ids);
   };
+
+  /** Where in the notes' order the section `id` is in begins and ends. */
+  const sectionSpan = (leafId: string, id: string) => {
+    const order = chunkOrder(leafId);
+    const starts = sectionStarts(leafId);
+    let from = order.indexOf(id);
+    let to = from;
+    while (from > 0 && !starts.has(order[from])) from -= 1;
+    while (to + 1 < order.length && !starts.has(order[to + 1])) to += 1;
+    return { order, from, to };
+  };
+
+  const isLastSection = (leafId: string, id: string): boolean => {
+    const { order, to } = sectionSpan(leafId, id);
+    return to >= order.length - 1;
+  };
+
+  /**
+   * Moves the section `id` is in to the end of the notes, whole, with the
+   * photos of it the notes don't show. Its cards stay where they are. One
+   * undo step.
+   */
+  const sectionToEnd = (leafId: string, id: string) =>
+    transactUI(() => {
+      const { order, from, to } = sectionSpan(leafId, id);
+      if (from < 0 || to >= order.length - 1) return;
+      const items = itemsMapFor(leafId);
+      const moved = order.slice(from, to + 1);
+      // Said outright: what each follows is about to change.
+      items.get(order[to + 1])!.set('section', true);
+      items.get(moved[0])!.set('section', true);
+      materialize(leafId);
+      for (const one of moved) unlist(leafId, one);
+      chunkListFor(leafId).push(moved);
+    });
 
   /**
    * Puts these chunks and their cards in the archive as one thing, and with
@@ -1354,6 +1432,8 @@ export function createNotesStore(doc: Y.Doc) {
     tidy,
     sections,
     sectionOf,
+    isLastSection,
+    sectionToEnd,
     archiveCards,
     restoreCards,
     archiveLeaf,

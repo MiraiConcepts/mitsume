@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
@@ -199,6 +200,8 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     if (w != oldw) post(::fit)
+    // Grown by a line: the caret may be under the keyboard now.
+    if (h != oldh) post { field.showCaret() }
   }
 
   /** The field itself: no frame, no scrolling of its own, and boxes to tick. */
@@ -282,8 +285,29 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
 
     private fun atStart() = selectionStart == 0 && selectionEnd == 0
 
+    /** Backspace right after a task's box takes the whole box off, at once. */
+    private fun dropBox(): Boolean {
+      if (selectionStart != selectionEnd) return false
+      val box = boxes.firstOrNull { it.end == selectionStart } ?: return false
+      text?.delete(box.start, box.end)
+      return true
+    }
+
+    /** Room is kept around the caret: not right at the keyboard's edge. */
+    override fun requestRectangleOnScreen(rectangle: Rect, immediate: Boolean): Boolean {
+      val roomy = Rect(rectangle)
+      roomy.top -= dp(24f).toInt()
+      roomy.bottom += dp(56f).toInt()
+      return super.requestRectangleOnScreen(roomy, immediate)
+    }
+
+    fun showCaret() {
+      if (isFocused && selectionEnd >= 0) bringPointIntoView(selectionEnd)
+    }
+
     /** Backspace with nothing before it to take: told, to join the note above. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+      if (keyCode == KeyEvent.KEYCODE_DEL && dropBox()) return true
       if (keyCode == KeyEvent.KEYCODE_DEL && atStart()) onKey(mapOf("key" to "Backspace"))
       return super.onKeyDown(keyCode, event)
     }
@@ -292,8 +316,14 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
       val own = super.onCreateInputConnection(outAttrs) ?: return null
       return object : InputConnectionWrapper(own, true) {
         override fun deleteSurroundingText(before: Int, after: Int): Boolean {
+          if (before == 1 && after == 0 && dropBox()) return true
           if (before > 0 && atStart()) onKey(mapOf("key" to "Backspace"))
           return super.deleteSurroundingText(before, after)
+        }
+
+        override fun deleteSurroundingTextInCodePoints(before: Int, after: Int): Boolean {
+          if (before == 1 && after == 0 && dropBox()) return true
+          return super.deleteSurroundingTextInCodePoints(before, after)
         }
       }
     }

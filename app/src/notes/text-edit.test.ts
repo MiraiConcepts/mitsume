@@ -157,7 +157,12 @@ describe('breakAt', () => {
     return breakAt(s.text, s);
   };
 
-  it('puts the break at the caret, taking one newline from each side', () => {
+  it('takes the blank lines on either side with it', () => {
+    expect(brk('one\n\n|')).toBe('one\n---\n');
+    expect(brk('one\n \n|\n\ntwo')).toBe('one\n---\ntwo');
+  });
+
+  it('puts the break at the caret, taking the newline from each side', () => {
     expect(brk('one|')).toBe('one\n---\n');
     expect(brk('one|two')).toBe('one\n---\ntwo');
     expect(brk('one\n|two')).toBe('one\n---\ntwo');

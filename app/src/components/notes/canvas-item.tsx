@@ -180,7 +180,8 @@ export function CanvasItem({
         {...cardMark(item.id)}
         style={[
           styles.item,
-          webCursor('pointer'),
+          // Nothing happens to it by a drag: only its clip moves it.
+          webCursor('default'),
           { zIndex: item.z, opacity: hidden ? 0 : 1 },
           animated,
         ]}

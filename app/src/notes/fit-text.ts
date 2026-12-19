@@ -48,8 +48,12 @@ function linesOf(words: string, room: number, font: number): number {
       lines += 1;
       used = 0;
     }
-    if (wide > room) lines += Math.ceil(wide / room) - 1;
-    used = (used + lettersWidth(word) * font) % Math.max(room, 1);
+    const full = lettersWidth(word) * font;
+    if (wide > room) {
+      // Broken over as many lines as it needs; the next goes on after it.
+      lines += Math.ceil(wide / room) - 1;
+      used = (wide % Math.max(room, 1)) + full - wide;
+    } else used += full;
   }
   return lines;
 }

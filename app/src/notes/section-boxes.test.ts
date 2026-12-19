@@ -1,6 +1,9 @@
 import { GRID, overlaps } from './canvas-math';
 import { arrangeSections, boxAround, isTidy, makeRoom } from './section-boxes';
 
+/** Between two sections. */
+const GAP = (3 * GRID) / 2;
+
 const box = (x: number, y: number, w = 320, h = 320) => ({ x, y, w, h });
 
 describe('makeRoom', () => {
@@ -13,8 +16,8 @@ describe('makeRoom', () => {
       was
     );
     expect(first).toEqual(grown);
-    expect(next).toEqual(box(640 + GRID, 0));
-    expect(after).toEqual(box(640 + 2 * GRID + 320, 0));
+    expect(next).toEqual(box(640 + GAP, 0));
+    expect(after).toEqual(box(640 + 2 * GAP + 320, 0));
     expect(under).toEqual(box(0, 384));
   });
 
@@ -46,8 +49,8 @@ describe('arrangeSections', () => {
     );
     expect(isTidy(boxes)).toBe(true);
     for (const { x, w } of boxes) {
-      expect(w).toBe(224);
-      expect((x - boxes[0].x) % 256).toBe(0);
+      expect(w).toBe(240);
+      expect((x - boxes[0].x) % (240 + GAP)).toBe(0);
     }
     expect(places.get('photo-0')!.x).toBe(places.get('note-0')!.x);
     expect(places.get('photo-0')!.y - places.get('note-0')!.y).toBe(59);
@@ -56,7 +59,7 @@ describe('arrangeSections', () => {
       const down = boxes.filter(({ x }) => x === column);
       down
         .slice(1)
-        .forEach(({ y }, i) => expect(y - (down[i].y + down[i].h)).toBe(GRID));
+        .forEach(({ y }, i) => expect(y - (down[i].y + down[i].h)).toBe(GAP));
     }
   });
 });

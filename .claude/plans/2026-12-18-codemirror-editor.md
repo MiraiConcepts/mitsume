@@ -266,3 +266,10 @@ text). The module gained `onSelection`, `onKey` (Backspace at the start),
 blocks (grounds drawn in `onDraw`), link taps. Not yet tried by hand in the
 notes: joining notes with Backspace, `---`, links' cards, keeping the caret
 above the keyboard, tapping outside to leave a note.
+
+**After v0.1.11 (2026-12-19).** A round of fixes from use, recorded in
+docs/Requirements.md #54: clips, the rail's foot, wider cards, the strip, a
+section's move button, and on Android the box's Backspace and the caret's
+room. Parked: translation, dictation and spelling by a model on the phone
+(ML Kit translation, Android's recogniser, Gemini Nano where the phone has it,
+or a small model inside the app).

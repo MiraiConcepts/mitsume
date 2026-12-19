@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -24,11 +23,12 @@ import {
 } from './use-shortcuts';
 import { ViewSwitch } from './view-switch';
 
+import app from '../../../app.json';
+
 import type { EditorHub } from './editor-hub';
 import type { PhotoAction } from './photo-actions';
 import type { LeafView } from './view-switch';
 import type { ReactNode } from 'react';
-import type { ViewStyle } from 'react-native';
 
 /**
  * The bar at the foot, beside the rail and under whatever is open: what you
@@ -58,7 +58,7 @@ export function ShortcutBar({
   const compact = switcher !== undefined;
   // For a finger, or for a pointer.
   const size = compact ? 24 : 20;
-  const gap = compact ? Spacing.two : Spacing.one;
+  const gap = Spacing.one;
 
   const entries = actions ? (
     actions.map(({ label, keys, Icon, onPress }) => (
@@ -139,6 +139,9 @@ export function ShortcutBar({
         },
       ]}
     >
+      <ThemedText themeColor="textSecondary" style={styles.version} aria-hidden>
+        v{app.expo.version}
+      </ThemedText>
       {switcher && <ViewSwitch {...switcher} />}
       <View style={styles.space} />
       <View style={[styles.entries, compact && styles.close]}>{entries}</View>
@@ -161,13 +164,10 @@ function Entry({
   onPress: () => void;
   children: ReactNode;
 }) {
-  const [hovered, setHovered] = useState(false);
   return (
     <Tap
       accessibilityLabel={label}
       onPress={onPress}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
       focusable={false}
       // Side by side, they would reach into each other.
       hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
@@ -186,19 +186,9 @@ function Entry({
           ))}
         </View>
       )}
-      {hovered && !finger && (
-        <View style={[styles.name, oneLine]} aria-hidden>
-          <ThemedText type="small">{label}</ThemedText>
-        </View>
-      )}
     </Tap>
   );
 }
-
-/** As wide as its words, over a button that is narrower. */
-const oneLine = Platform.select({
-  web: { width: 'max-content' } as unknown as ViewStyle,
-});
 
 /** On web a press takes the caret out of the note, unless it's told not to. */
 const keepFocus = Platform.select({
@@ -211,14 +201,18 @@ const keepFocus = Platform.select({
 const KEY_EDGE = '#4A4856';
 
 const styles = StyleSheet.create({
+  // Which app this is, seen at once: small, at the strip's left end.
+  version: {
+    fontSize: 10,
+    lineHeight: 12,
+    opacity: 0.6,
+  },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
     // The page's color, not the rail's, which goes on past it to the foot.
     borderTopWidth: StyleSheet.hairlineWidth,
-    // What a button is called shows over the leaf.
-    zIndex: 1,
   },
   compact: {
     gap: Spacing.two,
@@ -259,19 +253,6 @@ const styles = StyleSheet.create({
   keyText: {
     fontSize: 12,
     lineHeight: 16,
-  },
-  name: {
-    position: 'absolute',
-    right: 0,
-    bottom: '100%',
-    marginBottom: Spacing.two,
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Spacing.one,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.border,
-    backgroundColor: theme.backgroundElement,
-    pointerEvents: 'none',
   },
   space: {
     flex: 1,

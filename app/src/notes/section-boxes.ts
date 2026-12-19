@@ -11,18 +11,23 @@ import type { Point, Rect, Size } from './canvas-math';
 
 /** Between a section's edge and its cards, and between those. */
 const PAD = GRID / 2;
+/** At its sides a little more: words reach a card's own edge. */
+const SIDE = (3 * GRID) / 4;
 export const CARD_GAP = GRID / 2;
-/** Between sections. */
-const BOX_GAP = GRID;
+/** Between sections: room for the clip that sticks up from each. */
+const BOX_GAP = (3 * GRID) / 2;
+
+/** How far a section's box reaches beyond its cards. */
+export const BOX_PAD = { x: SIDE, y: PAD } as const;
 
 /** The box around a section's cards; null without any. */
 export const boxAround = (cards: readonly Rect[]): Rect | null => {
   const all = boundsOf(cards);
   return (
     all && {
-      x: all.x - PAD,
+      x: all.x - SIDE,
       y: all.y - PAD,
-      w: Math.ceil(all.w) + 2 * PAD,
+      w: Math.ceil(all.w) + 2 * SIDE,
       h: Math.ceil(all.h) + 2 * PAD,
     }
   );
@@ -194,7 +199,7 @@ export const arrangeSections = (
   });
   const boxes = inColumns(
     arranged.map((rects) => boxAround(rects)!),
-    SLOT + 2 * PAD,
+    SLOT + 2 * SIDE,
     BOX_GAP
   );
   // The first one's first card goes in the middle.

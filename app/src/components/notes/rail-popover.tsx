@@ -39,6 +39,9 @@ export function RailPopover({
 
   const left = RAIL + insets.left + GAP;
   const highest = insets.top + GAP;
+  // Clear of the navigation bar too, and then some: a card that touches the
+  // foot of the screen looks cut off.
+  const lowest = insets.bottom + Spacing.three;
   const border = 2 * StyleSheet.hairlineWidth;
   return (
     <View
@@ -66,7 +69,7 @@ export function RailPopover({
               // Level with the button, unless that is too far down.
               top: Math.max(
                 highest,
-                Math.min(at, area.height - (height ?? 0) - GAP)
+                Math.min(at, area.height - (height ?? 0) - lowest)
               ),
               // Its place depends on how tall it is.
               opacity: height === null ? 0 : 1,
@@ -75,7 +78,7 @@ export function RailPopover({
         >
           {children({
             width: area.width - left - insets.right - GAP - border,
-            height: area.height - highest - GAP - border,
+            height: area.height - highest - lowest - border,
           })}
         </ThemedView>
       )}

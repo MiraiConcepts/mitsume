@@ -85,8 +85,10 @@ const isBlank = (item: CanvasItem): boolean =>
 
 /** Between chunks of one section. */
 const GAP = Spacing.two + Spacing.one;
-/** The line between sections, as thick as the one beside the canvas. */
-export const DIVIDER = 3;
+/** The line beside the canvas. */
+export const DIVIDER = 2;
+/** The line between two sections: lighter than what divides the views. */
+const SECTION_LINE = 2;
 /** Within this many px of the end counts as reading the latest note. */
 const AT_END_SLOP = 24;
 /** How long a spotlit note stays highlighted. */
@@ -650,7 +652,7 @@ export function Notepad({
 
   /** How far into its row a chunk starts, below the line or the gap. */
   const topOf = (id: string, index: number) =>
-    starts.has(id) ? 2 * Spacing.three + DIVIDER : index > 0 ? GAP : 0;
+    starts.has(id) ? 2 * Spacing.three + SECTION_LINE : index > 0 ? GAP : 0;
 
   const headOf = (index: number): string => {
     let head = Math.min(index, chunks.length - 1);
@@ -827,6 +829,11 @@ export function Notepad({
               )}
               {ended && (
                 <SectionTools
+                  onMove={
+                    store.isLastSection(leafId, ended)
+                      ? undefined
+                      : () => store.sectionToEnd(leafId, ended)
+                  }
                   onCopy={() => onCopySection(store.sectionOf(leafId, ended))}
                   onArchive={() =>
                     onArchiveSection(store.sectionOf(leafId, ended))
@@ -1035,9 +1042,10 @@ const styles = StyleSheet.create({
     ...textCursor,
   },
   divider: {
-    height: DIVIDER,
+    height: SECTION_LINE,
     marginBottom: Spacing.three,
-    backgroundColor: theme.border,
+    // The accent, faded into the page, as the canvas's dots are.
+    backgroundColor: theme.dot,
     pointerEvents: 'none',
   },
   chunk: {

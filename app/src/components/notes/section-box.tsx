@@ -13,6 +13,7 @@ import type { SharedValue } from 'react-native-reanimated';
 export function SectionBox({
   rect,
   lit,
+  lifted = false,
   tx,
   ty,
   zoom,
@@ -20,6 +21,8 @@ export function SectionBox({
   rect: Rect;
   /** Just pressed, or being dragged. */
   lit: boolean;
+  /** Picked up by its clip: off the page, until it is set down. */
+  lifted?: boolean;
   tx: SharedValue<number>;
   ty: SharedValue<number>;
   zoom: SharedValue<number>;
@@ -35,7 +38,7 @@ export function SectionBox({
   return (
     <Animated.View
       testID="section-box"
-      style={[styles.box, lit && styles.lit, animated]}
+      style={[styles.box, lit && styles.lit, lifted && styles.lifted, animated]}
     />
   );
 }
@@ -54,5 +57,9 @@ const styles = StyleSheet.create({
   },
   lit: {
     borderColor: AccentColor,
+  },
+  lifted: {
+    // Hard-edged: a card held just off the page, under one light.
+    boxShadow: '5px 7px 1px rgba(0, 0, 0, 0.35)',
   },
 });

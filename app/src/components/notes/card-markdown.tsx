@@ -82,8 +82,13 @@ export function CardMarkdown({
             key={block.line}
             style={[
               base,
-              bold(theme.text),
-              { fontSize: size, lineHeight: size * (lineHeight / fontSize) },
+              // As in the notes: a heading is in the accent.
+              bold(AccentColor),
+              {
+                color: AccentColor,
+                fontSize: size,
+                lineHeight: size * (lineHeight / fontSize),
+              },
             ]}
           >
             {spans(block.inline)}

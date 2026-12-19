@@ -38,6 +38,7 @@ const SIDES: Side[] = ['w', 'e'];
  */
 export function SelectionChrome({
   rect,
+  outset,
   settling,
   settle,
   tx,
@@ -52,6 +53,8 @@ export function SelectionChrome({
   action,
 }: {
   rect: Rect;
+  /** Drawn this much larger: around its section's box, when alone in it. */
+  outset?: { x: number; y: number };
   settling: boolean;
   settle: SettleRect;
   tx: SharedValue<number>;
@@ -74,12 +77,14 @@ export function SelectionChrome({
     const y = settling ? settle.y.value : rect.y;
     const w = settling ? settle.w.value : rect.w;
     const h = settling ? settle.h.value : rect.h;
+    const ox = outset?.x ?? 0;
+    const oy = outset?.y ?? 0;
     return {
-      width: w * z + 2 * BORDER_WIDTH,
-      height: h * z + 2 * BORDER_WIDTH,
+      width: (w + 2 * ox) * z + 2 * BORDER_WIDTH,
+      height: (h + 2 * oy) * z + 2 * BORDER_WIDTH,
       transform: [
-        { translateX: x * z + tx.value - BORDER_WIDTH },
-        { translateY: y * z + ty.value - BORDER_WIDTH },
+        { translateX: (x - ox) * z + tx.value - BORDER_WIDTH },
+        { translateY: (y - oy) * z + ty.value - BORDER_WIDTH },
       ],
     };
   });
