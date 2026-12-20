@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Tap } from '@/components/tap';
@@ -13,7 +13,7 @@ import { saveOriginal } from '@/notes/save-original';
 import { canShare, sharePhoto } from '@/notes/share-photo';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { copyText } from '@/utils/copy-text';
-import { showToast } from '@/utils/toast';
+import { flash } from '@/utils/flash';
 
 import { CanvasView } from './canvas-view';
 import { DIVIDER, Notepad } from './notepad';
@@ -32,10 +32,9 @@ import type { PhotoAction } from './photo-actions';
 import type { PhotoMenuAt } from './use-photo-menu';
 import type { PlacePhotos } from './use-paste';
 import type { Half } from './use-select-all';
-import type { Toast } from '@/utils/toast';
 
 import type { NotesStore } from '@/notes/store';
-import type { CanvasItem, ImageItem, IngestedImage } from '@/notes/types';
+import type { CanvasItem, ImageItem } from '@/notes/types';
 import type * as Y from 'yjs';
 
 /**
@@ -123,12 +122,11 @@ export function OpenLeaf({
 
   // Undo takes back the latest step, so a step can offer it only until there
   // is another, or until the leaf closes.
-  const last = useRef<{ dismiss: () => void; undo: () => void } | null>(null);
+  const last = useRef<{ undo: () => void } | null>(null);
   const closed = useRef(false);
   useEffect(() => {
     closed.current = false;
     const outdated = () => {
-      last.current?.dismiss();
       last.current = null;
     };
     const events = [
@@ -145,25 +143,15 @@ export function OpenLeaf({
   }, [undoManager]);
   useUndoLast(last);
 
-  /** Does one undoable step and says so, with Undo at hand. */
+  /** Does one undoable step: the undo key takes it back (see useUndoLast). */
   const step = useCallback(
-    <T,>(toast: Omit<Toast, 'action'>, run: () => T): T => {
+    <T,>(run: () => T): T => {
       undoManager.stopCapturing();
       const result = run();
       undoManager.stopCapturing();
       // Photos can be ready only after you've gone to another leaf.
-      if (closed.current) {
-        showToast(toast);
-        return result;
-      }
-      const undo = () => void undoManager.undo();
-      last.current = {
-        undo,
-        dismiss: showToast({
-          ...toast,
-          action: { label: 'Undo', onPress: undo },
-        }),
-      };
+      if (!closed.current)
+        last.current = { undo: () => void undoManager.undo() };
       return result;
     },
     [undoManager]
@@ -171,21 +159,8 @@ export function OpenLeaf({
 
   const archiveCard = useCallback(
     (id: string) => {
-      const item = store.getItem(leafId, id);
-      if (!item) return;
-      const what = isTextItem(item)
-        ? 'Card'
-        : isFileItem(item)
-          ? 'File'
-          : 'Photo';
-      const blank = isTextItem(item) && item.text.trim() === '';
-      step(
-        {
-          icon: 'archive',
-          message: `${what} ${blank ? 'removed' : 'archived'}`,
-        },
-        () => store.archiveCards(leafId, [id])
-      );
+      if (!store.getItem(leafId, id)) return;
+      step(() => store.archiveCards(leafId, [id]));
       setSelection(null);
     },
     [store, leafId, step]
@@ -197,9 +172,7 @@ export function OpenLeaf({
       .filter((item) => item !== undefined)
       .filter((item) => !isTextItem(item));
   const archiveSection = (ids: string[]) => {
-    step({ icon: 'archive', message: 'Section archived' }, () =>
-      store.archiveCards(leafId, ids)
-    );
+    step(() => store.archiveCards(leafId, ids));
     setSelection(null);
   };
   // The text of these notes, or the photo if that is all there is: the
@@ -208,65 +181,42 @@ export function OpenLeaf({
     const text = store.notesText(leafId, ids);
     const photos = photosIn(ids).filter((item) => !isFileItem(item));
     if (!text && photos.length !== 1) {
-      const message = photos.length
-        ? 'Photos copy one at a time: click one, then copy'
-        : 'Nothing to copy';
-      return void showToast({ icon: 'alert', message });
+      // Nothing to copy, or photos, which copy one at a time.
+      return flash(ids, 'no');
     }
     if (!text) return copyPhoto(photos[0]);
-    const message = photos.length
-      ? 'Text copied, without the photos'
-      : 'Text copied';
+    // The text, without the photos: only what was copied is lit.
+    const copied = ids.filter((id) => {
+      const item = store.getItem(leafId, id);
+      return item !== undefined && isTextItem(item);
+    });
     copyText(text).then(
-      () => showToast({ icon: 'check', message }),
-      () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
+      () => flash(copied),
+      (error) => console.warn('mitsume: could not copy the text', error)
     );
   };
   const savePhoto = useCallback(
     (item: ImageItem) =>
-      void saveOriginal(item).then(
-        (saved) => {
-          if (saved) showToast({ icon: 'check', message: 'Original saved' });
-        },
-        (error) => {
-          console.warn('mitsume: could not save the original', error);
-          showToast({ icon: 'alert', message: 'Couldn’t save it' });
-        }
+      void saveOriginal(item).catch((error) =>
+        console.warn('mitsume: could not save the original', error)
       ),
     []
   );
   const copyPhoto = useCallback(
     (photo: ImageItem) =>
       void copyImage(photo).then(
-        ({ still }) =>
-          showToast(
-            still
-              ? {
-                  icon: 'check',
-                  message: 'Copied as a still. Save it to keep it moving',
-                  action: { label: 'Save', onPress: () => savePhoto(photo) },
-                }
-              : { icon: 'check', message: 'Image copied' }
-          ),
-        (error) => {
-          console.warn('mitsume: could not copy the image', error);
-          showToast({ icon: 'alert', message: 'Couldn’t copy it' });
-        }
+        () => flash([photo.id]),
+        (error) => console.warn('mitsume: could not copy the image', error)
       ),
-    [savePhoto]
+    []
   );
   const copyCard = (item: CanvasItem) => {
     if (!isTextItem(item) && !isFileItem(item)) return copyPhoto(item);
     const link = isTextItem(item) ? soleLink(item.text) : null;
     const text = isTextItem(item) ? (link ?? item.text) : item.name;
-    const message = link
-      ? 'Link copied'
-      : isTextItem(item)
-        ? 'Text copied'
-        : 'File name copied';
     copyText(text).then(
-      () => showToast({ icon: 'check', message }),
-      () => showToast({ icon: 'alert', message: 'Couldn’t copy it' })
+      () => flash([item.id]),
+      (error) => console.warn('mitsume: could not copy the text', error)
     );
   };
   useCardKeys(() => (selectedId && store.getItem(leafId, selectedId)) || null, {
@@ -323,10 +273,7 @@ export function OpenLeaf({
     },
     onDelete: () => {
       if (all?.half === 'notes') archiveSection(all.ids);
-      else
-        step({ icon: 'archive', message: 'All cards archived' }, () =>
-          store.archiveCards(leafId, store.chunkOrder(leafId))
-        );
+      else step(() => store.archiveCards(leafId, store.chunkOrder(leafId)));
       setAll(null);
     },
     onCopy: () => copySection(all?.ids ?? []),
@@ -342,13 +289,7 @@ export function OpenLeaf({
       (images) => {
         // The leaf can be deleted while they're being made ready.
         if (!store.leaves.has(leafId)) return;
-        const ids = step(
-          {
-            icon: 'check',
-            message: added(images),
-          },
-          () => store.addPhotos(leafId, after, images)
-        );
+        const ids = step(() => store.addPhotos(leafId, after, images));
         if (select && ids.length === 1) selectOnCanvas(ids[0]);
         setReveal({ ids, go: false });
       },
@@ -367,13 +308,8 @@ export function OpenLeaf({
   );
 
   const addLinks = useCallback(
-    (id: string | null, caret: number, links: string[]) => {
-      const message =
-        links.length === 1 ? 'Link added' : `${links.length} links added`;
-      return step({ icon: 'check', message }, () =>
-        store.addLinks(leafId, id, caret, links)
-      );
-    },
+    (id: string | null, caret: number, links: string[]) =>
+      step(() => store.addLinks(leafId, id, caret, links)),
     [store, leafId, step]
   );
 
@@ -403,10 +339,8 @@ export function OpenLeaf({
       store.showInNotes(leafId, id);
       undoManager.stopCapturing();
       spotlightNote(id);
-      if (!showNotes)
-        showToast({ icon: 'check', message: 'Back in your notes' });
     },
-    [store, leafId, undoManager, showNotes, spotlightNote]
+    [store, leafId, undoManager, spotlightNote]
   );
 
   // The photo shown over the whole screen, where only one half shows.
@@ -435,28 +369,32 @@ export function OpenLeaf({
 
   return (
     <>
-      {showNotes && (
-        <View nativeID={NOTES_ID} style={styles.notepad}>
-          <Notepad
-            leafId={leafId}
-            store={store}
-            selectedId={selectedId}
-            keysHere={selection?.in === 'notes'}
-            selectedSection={all?.half === 'notes' ? all.ids : null}
-            onSelect={selectInNotes}
-            onEnter={enterNote}
-            onArchive={archiveCard}
-            photosAfter={photosAfter}
-            onAddLinks={addLinks}
-            onCopySection={copySection}
-            onCopyPhoto={copyPhoto}
-            onArchiveSection={archiveSection}
-            onShowPhoto={openPhoto}
-            photosOnCanvas={showCanvas}
-            spotlight={spotlight}
-          />
-        </View>
-      )}
+      {/* Behind the canvas the notes stay as they are: coming back to them
+          is at once, and where you were. */}
+      <View
+        nativeID={NOTES_ID}
+        style={[styles.notepad, !showNotes && styles.behind]}
+      >
+        <Notepad
+          leafId={leafId}
+          hidden={!showNotes}
+          store={store}
+          selectedId={selectedId}
+          keysHere={selection?.in === 'notes'}
+          selectedSection={all?.half === 'notes' ? all.ids : null}
+          onSelect={selectInNotes}
+          onEnter={enterNote}
+          onArchive={archiveCard}
+          photosAfter={photosAfter}
+          onAddLinks={addLinks}
+          onCopySection={copySection}
+          onCopyPhoto={copyPhoto}
+          onArchiveSection={archiveSection}
+          onShowPhoto={openPhoto}
+          photosOnCanvas={showCanvas}
+          spotlight={spotlight}
+        />
+      </View>
       {showNotes && showCanvas && (
         <View style={[styles.divider, { backgroundColor: theme.border }]} />
       )}
@@ -480,10 +418,7 @@ export function OpenLeaf({
             onOpenSection={openSection}
             tidying={tidying}
             onTidy={({ everything }) => {
-              const message = everything ? 'Everything tidied' : 'Tidied';
-              step({ icon: 'check', message }, () =>
-                store.tidy(leafId, everything)
-              );
+              step(() => store.tidy(leafId, everything));
               onTidied();
             }}
           />
@@ -519,20 +454,9 @@ export function OpenLeaf({
 }
 
 const shareOrSay = (item: ImageItem) =>
-  void sharePhoto(item).catch((error) => {
-    console.warn('mitsume: could not share', error);
-    showToast({ icon: 'alert', message: 'Couldn’t share it' });
-  });
-
-/** Says what was added: photos, files or some of each. */
-export function added(images: readonly IngestedImage[]): string {
-  const files = images.filter(({ name }) => name !== undefined).length;
-  const what = files === 0 ? 'photo' : files === images.length ? 'file' : null;
-  if (!what) return `${images.length} things added`;
-  return images.length === 1
-    ? `${what === 'photo' ? 'Photo' : 'File'} added`
-    : `${images.length} ${what}s added`;
-}
+  void sharePhoto(item).catch((error) =>
+    console.warn('mitsume: could not share', error)
+  );
 
 function BackToNotes({ onPress }: { onPress: () => void }) {
   const insets = useSafeAreaInsets();
@@ -554,6 +478,17 @@ function BackToNotes({ onPress }: { onPress: () => void }) {
 const styles = StyleSheet.create({
   notepad: {
     flex: 4,
+  },
+  // Laid out as ever, so that it keeps its place, but not seen or pressed.
+  behind: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    opacity: 0,
+    pointerEvents: 'none',
+    ...Platform.select({ web: { visibility: 'hidden' }, default: {} }),
   },
   // More than a hairline: it parts the two halves of the app.
   divider: {

@@ -6,17 +6,10 @@ import {
 } from 'expo-image-picker';
 
 import { ingestDocument, ingestPicked } from '@/notes/ingest';
-import { showToast } from '@/utils/toast';
 
 import { placeReady } from './place-ready';
 
 import type { EditorHub } from './editor-hub';
-
-const FAILED = {
-  camera: 'Couldn’t open the camera: check its permission',
-  photos: 'Couldn’t open your photos',
-  files: 'Couldn’t open your files',
-};
 
 /**
  * Opens the system's camera, photo picker or file picker, and adds what you
@@ -24,7 +17,7 @@ const FAILED = {
  * no permission; Android asks for the camera's the first time.
  */
 export async function attach(
-  from: keyof typeof FAILED,
+  from: 'camera' | 'photos' | 'files',
   hub: EditorHub
 ): Promise<void> {
   const place = hub.photoSpot();
@@ -46,7 +39,6 @@ export async function attach(
     }
   } catch (error) {
     console.warn('mitsume: nothing attached from the', from, error);
-    showToast({ icon: 'alert', message: FAILED[from] });
   }
 }
 

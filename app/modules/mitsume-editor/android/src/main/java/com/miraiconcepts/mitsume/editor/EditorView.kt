@@ -7,12 +7,14 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -20,6 +22,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
+import android.widget.ScrollView
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.view.ContentInfoCompat
 import androidx.core.view.OnReceiveContentListener
@@ -47,7 +50,6 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   private val onSelection by EventDispatcher()
   private val onKey by EventDispatcher()
   private val onPaste by EventDispatcher()
-  private val onRoom by EventDispatcher()
 
   private var look = Look(Color.WHITE, Color.YELLOW, Color.GRAY, Color.BLUE, Color.LTGRAY, Color.DKGRAY)
   private var boxes: List<Box> = emptyList()
@@ -62,7 +64,6 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   private val told = ArrayDeque<String>()
   private var fitted = -1
   // How much of the last line is free, as last told.
-  private var room = -1
   // As written, with no Markdown drawn: a link's address in its card.
   private var plain = false
   private val field = Field(context)
@@ -95,12 +96,21 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
         val text = s.toString()
         told.addLast(text)
         if (told.size > TOLD) told.removeFirst()
+        ours()
         onChangeText(mapOf("text" to text))
       }
     })
     field.setOnFocusChangeListener { _, focused ->
       restyle(force = true)
       onFocusChange(mapOf("focused" to focused))
+      // Given the caret, the notes scroll the field's edge to the strip's:
+      // the room under the line is asked for after that.
+      if (focused) {
+        ours()
+        post { field.showCaret() }
+        postDelayed({ field.showCaret() }, 60)
+        postDelayed({ field.showCaret() }, 180)
+      }
     }
   }
 
@@ -112,6 +122,8 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
     val text = field.text ?: return
     val now = text.toString()
     if (value == now) return
+    // Cut at a divider, say: what the notes do next is this note's doing.
+    ours()
     if (told.isNotEmpty() && told.last() != value && told.contains(value)) return
     // Only what differs is replaced, so the caret and the keyboard stay put.
     var head = 0
@@ -215,15 +227,6 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
     )
     val high = field.measuredHeight
     field.layout(0, 0, wide, high)
-    // The room after the last line's words: the notes put a section's
-    // buttons there, when they fit.
-    field.layout?.let { lines ->
-      val free = ((wide - lines.getLineRight(lines.lineCount - 1)) / resources.displayMetrics.density).toInt()
-      if (free != room) {
-        room = free
-        onRoom(mapOf("room" to free))
-      }
-    }
     if (high == fitted) return
     fitted = high
     shadowNodeProxy.setStyleSize(null, (high / resources.displayMetrics.density).toDouble())
@@ -238,10 +241,49 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
     // around it is laid out a moment after it is, and only then is there
     // room to scroll to: asked again once that has happened.
     if (h != oldh) {
+      // At once too: scrolled a frame after it grew, the notes jumped.
+      ours()
+      field.showCaret()
       post { field.showCaret() }
       postDelayed({ field.showCaret() }, 60)
       postDelayed({ field.showCaret() }, 180)
     }
+  }
+
+  /** The notes this is in: what scrolls it. */
+  private var scroller: ScrollView? = null
+
+  // However late the notes around it are laid out, or the keyboard makes
+  // them shorter: the caret is shown again then, with its room, and in the
+  // same frame.
+  private val settled = View.OnLayoutChangeListener { view, _, top, _, bottom, _, oldTop, _, oldBottom ->
+    val keyboard = view === scroller
+    if (bottom - top != oldBottom - oldTop && (keyboard || SystemClock.uptimeMillis() < until)) field.showCaret()
+  }
+
+  // The notes growing is this note's doing for a moment after it got the
+  // caret, a line or other words. Later it is something else's (a photo that has loaded),
+  // and no reason to scroll back to the caret.
+  private var until = 0L
+
+  private fun ours() {
+    until = SystemClock.uptimeMillis() + 500
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    var above = parent
+    while (above != null && above !is ScrollView) above = above.parent
+    scroller = above as? ScrollView
+    scroller?.addOnLayoutChangeListener(settled)
+    scroller?.getChildAt(0)?.addOnLayoutChangeListener(settled)
+  }
+
+  override fun onDetachedFromWindow() {
+    scroller?.removeOnLayoutChangeListener(settled)
+    scroller?.getChildAt(0)?.removeOnLayoutChangeListener(settled)
+    scroller = null
+    super.onDetachedFromWindow()
   }
 
   /** The field itself: no frame, no scrolling of its own, and boxes to tick. */
@@ -364,14 +406,53 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
 
     /** Room is kept around the caret: not right at the keyboard's edge. */
     override fun requestRectangleOnScreen(rectangle: Rect, immediate: Boolean): Boolean {
+      // In the notes the scrolling is all done here, in one step. Left to
+      // the notes they glide part of the way, as far as they reach before
+      // they have grown, and are then put right: seen as two steps.
+      if (scroller != null && isFocused) {
+        // Grown by a line the notes haven't made room for yet: once they have.
+        if (height <= this@EditorView.height) showCaret()
+        return true
+      }
       val roomy = Rect(rectangle)
       roomy.top -= dp(24f).toInt()
       roomy.bottom += dp(56f).toInt()
       return super.requestRectangleOnScreen(roomy, immediate)
     }
 
+    /**
+     * The caret's line, with room under it, scrolled into sight. Worked out
+     * here: asked of the text view, a line it had just wrapped to stayed
+     * right at the strip.
+     */
     fun showCaret() {
-      if (isFocused && selectionEnd >= 0) bringPointIntoView(selectionEnd)
+      if (!isFocused || selectionEnd < 0) return
+      val lines = layout
+      val notes = scroller
+      val all = notes?.getChildAt(0)
+      if (lines == null || notes == null || all == null) {
+        bringPointIntoView(selectionEnd)
+        return
+      }
+      val line = lines.getLineForOffset(selectionEnd)
+      val seen = Rect(0, lines.getLineTop(line) - dp(24f).toInt(), width, lines.getLineBottom(line) + dp(56f).toInt())
+      seen.offset(0, totalPaddingTop)
+      notes.offsetDescendantRectToMyCoords(this, seen)
+      val top = notes.scrollY
+      val most = max(0, all.bottom - notes.height)
+      var to = when {
+        seen.bottom > top + notes.height -> min(seen.bottom - notes.height, most)
+        seen.top < top -> max(seen.top, 0)
+        else -> top
+      }
+      // All but at the end: the notes go there themselves a moment later,
+      // a second small step. Gone to now.
+      if (to != top && most - to in 1..dp(16f).toInt()) to = most
+      if (to != top) notes.scrollTo(0, to)
+      // The notes glide a field that has the caret to their own edge when
+      // the keyboard comes: that glide, still on its way, would take the
+      // line back to the strip. Asked for no way at all, it stops here.
+      notes.smoothScrollBy(0, 0)
     }
 
     /** Backspace with nothing before it to take: told, to join the note above. */

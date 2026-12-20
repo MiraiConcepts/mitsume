@@ -7,21 +7,18 @@ import { Spacing, theme } from '@/constants/theme';
 
 const ICON = 16;
 const HEIGHT = 24;
-/** How wide all three are, and a gap before them. */
-export const TOOLS_ROOM = 3 * (HEIGHT + Spacing.two) + 4 + Spacing.two;
+/** How much of the notes they take, under a section: kept free under one with nothing in it yet. */
+export const TOOLS_SPACE = Spacing.three + HEIGHT + 2;
 
 /**
  * For a section of the notes, at the end of it: move it to the end of the
  * notes (but for the last one), copy, archive.
  */
 export function SectionTools({
-  over = false,
   onMove,
   onCopy,
   onArchive,
 }: {
-  /** There is room for them after the section's last words: no row of their own. */
-  over?: boolean;
   /** Not for the section that is last already. */
   onMove?: () => void;
   onCopy: () => void;
@@ -52,7 +49,7 @@ export function SectionTools({
     },
   ];
   return (
-    <View style={[styles.tools, over && styles.over]}>
+    <View style={styles.tools}>
       <View style={[styles.group, { borderColor: theme.border }]}>
         {tools.map(({ label, Icon, color, onPress }, index) => (
           <Tap
@@ -80,14 +77,10 @@ export function SectionTools({
 const styles = StyleSheet.create({
   // Beside them is still the section, to press for the caret.
   tools: {
-    marginTop: Spacing.two,
+    marginTop: Spacing.three,
     flexDirection: 'row',
     justifyContent: 'flex-end',
     pointerEvents: 'box-none',
-  },
-  // On the last line, after its words.
-  over: {
-    marginTop: -(HEIGHT + 2),
   },
   // One thing with three parts: an outline around them, a line between.
   group: {

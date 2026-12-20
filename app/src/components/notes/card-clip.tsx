@@ -14,7 +14,7 @@ import { webCursor } from '@/utils/web-cursor';
 import type { Rect } from '@/notes/canvas-math';
 import type { SharedValue } from 'react-native-reanimated';
 
-/** As large on the screen however far the canvas is zoomed. */
+/** At full size: it is as large as its card looks, zoomed out. */
 const WIDTH = 18;
 const HEIGHT = 30;
 /**
@@ -24,8 +24,6 @@ const HEIGHT = 30;
 const ABOVE = 18;
 /** How long it takes to be lifted, or set down. */
 const LIFT_MS = 140;
-/** The least it shrinks to, of its full size. */
-const SMALLEST = 0.5;
 /** Room around it to take hold of. */
 const REACH = 10;
 
@@ -109,15 +107,15 @@ export function CardClip({
   useEffect(() => {
     lift.value = withTiming(held ? 1 : 0, { duration: LIFT_MS });
   }, [held, lift]);
-  // The clip is as large as its card looks: smaller as the canvas is zoomed
-  // out, though no smaller than half. From there it stands on the card's
-  // edge and no longer over it, so that it never hides the card's words.
+  // The clip is part of its card: as large as the card looks however far the
+  // canvas is zoomed out, and on the same place of its edge. Kept larger, it
+  // came off the card and lay over the ones around it. What you take hold of
+  // stays as large as ever.
   const placed = useAnimatedStyle(() => {
     const z = zoom.value;
-    const size = Math.min(1, Math.max(SMALLEST, z));
-    const above = z < SMALLEST ? HEIGHT * size + 1 : ABOVE * size;
+    const size = Math.min(1, z);
     const left = rect.x * z + tx.value + (inset + REACH) * size;
-    const top = rect.y * z + ty.value - above;
+    const top = rect.y * z + ty.value - ABOVE * size;
     return {
       transform: [
         // Its middle, less half the room around it to take hold of.
@@ -127,7 +125,7 @@ export function CardClip({
     };
   });
   const drawn = useAnimatedStyle(() => {
-    const size = Math.min(1, Math.max(SMALLEST, zoom.value));
+    const size = Math.min(1, zoom.value);
     return {
       transform: [
         { translateY: -4 * lift.value },

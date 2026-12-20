@@ -28,7 +28,6 @@ import {
 } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
-import { ToastHost } from '@/components/toast-host';
 import { PlaceholderColor, Spacing } from '@/constants/theme';
 import {
   CLOSE,
@@ -273,7 +272,6 @@ export function PhotoViewer({
           />
         </View>
         {/* The app's own is under this window. */}
-        <ToastHost bottom={Spacing.five} right={Spacing.three} />
       </GestureHandlerRootView>
     </Modal>
   );

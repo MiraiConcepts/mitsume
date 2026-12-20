@@ -26,8 +26,6 @@ export type EditorProps = {
   onPaste?: (event: {
     nativeEvent: { files: { uri: string; name: string; mimeType: string }[] };
   }) => void;
-  /** How wide the room after the last line's words is now. */
-  onRoom?: (event: { nativeEvent: { room: number } }) => void;
   /** Backspace with nothing before the caret to take. */
   onKey?: (event: { nativeEvent: { key: 'Backspace' } }) => void;
   /** As `#RRGGBB`. */

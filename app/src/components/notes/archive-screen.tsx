@@ -13,7 +13,6 @@ import { deleteArchivedWithBlobs } from '@/notes/delete-item';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
-import { showToast } from '@/utils/toast';
 
 import { PageTitle } from './page-title';
 
@@ -56,16 +55,9 @@ export function ArchiveScreen({
   const putBack = (entry: Archived) => {
     if (entry.kind === 'leaf') {
       store.restoreLeaf(entry.leaf.id);
-      return showToast({ icon: 'check', message: 'Leaf is back' });
+      return;
     }
-    const { id, leafId } = entry.cards;
-    const to = store.restoreCards(id, fallbackId);
-    if (to === null) return;
-    showToast({
-      icon: 'check',
-      message:
-        to === leafId ? 'Back in its leaf' : 'Its leaf is gone: in this one',
-    });
+    store.restoreCards(entry.cards.id, fallbackId);
   };
 
   return (

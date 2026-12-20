@@ -14,7 +14,6 @@ import {
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ToastHost } from '@/components/toast-host';
 import { Spacing } from '@/constants/theme';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { requestDurableStorage } from '@/notes/blob-cache';
@@ -32,7 +31,6 @@ import {
   loadActiveLeaf,
   saveActiveLeaf,
 } from '@/notes/viewport-memory';
-import { showToast } from '@/utils/toast';
 
 import { attachPending } from './attach';
 import { ArchiveScreen } from './archive-screen';
@@ -41,7 +39,7 @@ import { IconPicker } from './icon-picker';
 import { LeafBar, STEP } from './leaf-bar';
 import { LeafMenu } from './leaf-menu';
 import { OfflineStrip, STRIP } from './offline-strip';
-import { OpenLeaf, added } from './open-leaf';
+import { OpenLeaf } from './open-leaf';
 import { placeReady } from './place-ready';
 import { RailPopover } from './rail-popover';
 import { SettingsScreen } from './settings-screen';
@@ -59,11 +57,6 @@ import type { LeafView } from './view-switch';
  * The switch in the bottom bar flips it. A leaf always opens on its notes.
  */
 const SPLIT_MIN_WIDTH = 768;
-/**
- * Toasts are always in the one place: just above the canvas's zoom control, and
- * as high where there is none, which leaves the line you type in clear.
- */
-const TOAST_BOTTOM = 60;
 
 /**
  * The whole app: opens the doc (local cache + sync), seeds the first leaf,
@@ -133,7 +126,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   );
   // The rail is clear of the left edge for all that is beside it, and the bar
   // of the bottom one for all that is above it.
-  const besideRail = useMemo(() => ({ ...insets, left: 0 }), [insets]);
+  // The strip stands on the black band below, which already takes the room of
+  // Android's navigation.
+  const besideRail = useMemo(
+    () => ({ ...insets, left: 0, bottom: 0 }),
+    [insets]
+  );
   const aboveBar = useMemo(() => ({ ...besideRail, bottom: 0 }), [besideRail]);
   const [hub] = useState(createEditorHub);
   useEffect(() => void attachPending(hub), [hub]);
@@ -206,7 +204,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
       (images) => {
         if (!store.leaves.has(id)) return;
         store.addPhotos(id, undefined, images);
-        showToast({ icon: 'check', message: added(images) });
       },
       files,
       ingestDocument
@@ -260,11 +257,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
       return;
     }
     store.archiveLeaf(id);
-    showToast({
-      icon: 'archive',
-      message: 'Leaf archived',
-      action: { label: 'Undo', onPress: () => store.restoreLeaf(id) },
-    });
   };
   // For the photo or file selected in the open leaf.
   const [actions, setActions] = useState<PhotoAction[] | null>(null);
@@ -349,10 +341,6 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                         onActions={setActions}
                       />
                     )}
-                    <ToastHost
-                      bottom={TOAST_BOTTOM}
-                      right={Spacing.three + insets.right}
-                    />
                   </View>
                 </SafeAreaInsetsContext>
                 <SafeAreaInsetsContext value={besideRail}>

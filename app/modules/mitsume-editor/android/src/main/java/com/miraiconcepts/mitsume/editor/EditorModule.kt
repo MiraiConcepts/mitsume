@@ -9,7 +9,7 @@ class EditorModule : Module() {
     Name("MitsumeEditor")
 
     View(EditorView::class) {
-      Events("onChangeText", "onFocusChange", "onOpenLink", "onSelection", "onKey", "onPaste", "onRoom")
+      Events("onChangeText", "onFocusChange", "onOpenLink", "onSelection", "onKey", "onPaste")
 
       Prop("value") { view: EditorView, value: String -> view.setValue(value) }
       Prop("colors") { view: EditorView, colors: Map<String, String> -> view.setLook(colors) }

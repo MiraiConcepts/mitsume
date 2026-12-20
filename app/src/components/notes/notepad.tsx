@@ -14,7 +14,7 @@ import { ThemedView } from '@/components/themed-view';
 import { AccentTint, FontFamily, Spacing, theme } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
-import { textStart } from '@/notes/text-edit';
+import { breakAt, textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
@@ -35,7 +35,8 @@ import { NoteInput } from './note-input';
 import { hasEditor } from '../../../modules/mitsume-editor';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
-import { SectionTools, TOOLS_ROOM } from './section-tools';
+import { Flash } from './flash';
+import { SectionTools, TOOLS_SPACE } from './section-tools';
 import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
 import { usePhotoSpot } from './use-photo-spot';
@@ -137,6 +138,7 @@ export function Notepad({
   onShowPhoto,
   photosOnCanvas,
   spotlight,
+  hidden = false,
 }: {
   leafId: string;
   store: NotesStore;
@@ -165,6 +167,8 @@ export function Notepad({
   photosOnCanvas: boolean;
   /** Its card was double-clicked: scroll to the note and highlight it. */
   spotlight?: Spotlight | null;
+  /** Behind the canvas, on a phone: kept, but not typed in. */
+  hidden?: boolean;
 }) {
   // Pad the column rather than inset the pane, so the text clears Android's
   // status bar and gesture pill. Zero on web, where the page owns its chrome.
@@ -203,17 +207,6 @@ export function Notepad({
   const fields = useRef(new Map<string, TextInput>());
   const tailField = useRef<TextInput>(null);
   const scroller = useRef<ScrollView>(null);
-  // The notes whose last line has room after its words for a section's
-  // buttons (Android's own field says; elsewhere they get a row).
-  const [roomy, setRoomy] = useState<ReadonlySet<string>>(new Set());
-  const hasRoom = (id: string, room: boolean) =>
-    setRoomy((was) => {
-      if (was.has(id) === room) return was;
-      const next = new Set(was);
-      if (room) next.add(id);
-      else next.delete(id);
-      return next;
-    });
   // Following the latest chunk: true until you scroll away from the end.
   const atEnd = useRef(true);
   const scrollTop = useRef(0);
@@ -273,6 +266,14 @@ export function Notepad({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spotlight, spotlit]);
 
+  // Gone behind the canvas: the caret isn't left in a note you can't see,
+  // where the strip's buttons would still reach it.
+  useEffect(() => {
+    if (!hidden) return;
+    for (const field of [tailField.current, ...fields.current.values()])
+      if (field?.isFocused()) field.blur();
+  }, [hidden]);
+
   // Puts the caret where it's due, once the field for it is there.
   const applyFocus = () => {
     const focus = pendingFocus.current;
@@ -305,6 +306,18 @@ export function Notepad({
   };
   const onChange = (id: string, next: string) => {
     const old = textOf(id);
+    // A divider asked for again in a section with nothing in it yet takes
+    // that section back: the same as Backspace there.
+    if (
+      old.trim() === '' &&
+      next === breakAt('', { start: 0, end: 0 }) &&
+      starts.has(id)
+    ) {
+      const prev = chunks[chunks.findIndex((c) => c.id === id) - 1];
+      if (prev && isBlock(prev)) store.removeBreak(leafId, id);
+      else if (prev) pendingFocus.current = store.mergeChunkUp(leafId, id);
+      if (prev) return;
+    }
     const split = store.typeChunk(leafId, id, next);
     if (!split) return;
     // The field goes on with what came after the break.
@@ -733,6 +746,10 @@ export function Notepad({
           const key =
             item === empty ? rowKeys.tailKey(last?.id) : rowKeys.keyOf(item.id);
           const ended = last ? endedBy(index) : null;
+          // A section with nothing in it has no buttons yet: their room is
+          // kept, so that the first thing typed doesn't push it all up.
+          const next = shown[index + 1];
+          const bare = !ended && (!next || starts.has(next.id));
           return (
             <View
               key={key}
@@ -781,6 +798,15 @@ export function Notepad({
                   ]}
                 />
               )}
+              {item !== empty && isTextItem(item) && (
+                <Flash
+                  id={item.id}
+                  style={[
+                    styles.lit,
+                    { top: topOf(item.id, index) - Spacing.one },
+                  ]}
+                />
+              )}
               {selectedSection?.includes(item.id) && (
                 <View
                   style={[
@@ -814,7 +840,6 @@ export function Notepad({
                     onKeyPress(item === empty ? null : item.id, e)
                   }
                   onCaret={(caret) => carets.current.set(item.id, caret)}
-                  onRoom={(room) => hasRoom(item.id, room >= TOOLS_ROOM)}
                   onFocus={() => {
                     pasteAfter.current =
                       item !== empty ? item.id : last ? endOf(last.id) : null;
@@ -843,9 +868,9 @@ export function Notepad({
                   }}
                 />
               )}
+              {bare && <View style={styles.bare} />}
               {ended && (
                 <SectionTools
-                  over={isTextItem(item) && roomy.has(item.id)}
                   onMove={
                     store.isLastSection(leafId, ended)
                       ? undefined
@@ -877,7 +902,6 @@ function TextChunk({
   onChange,
   onKeyPress,
   onCaret,
-  onRoom,
   onFocus,
   onBlur,
 }: {
@@ -892,7 +916,6 @@ function TextChunk({
   onChange: (next: string) => void;
   onKeyPress: (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => void;
   onCaret: (caret: { start: number; end: number }) => void;
-  onRoom: (room: number) => void;
   onFocus: () => void;
   onBlur: () => void;
 }) {
@@ -930,7 +953,6 @@ function TextChunk({
             onChangeText={onChange}
             onKeyPress={onKeyPress}
             onCaret={onCaret}
-            onRoom={onRoom}
             native={hasEditor}
             // The address in a link's card is no Markdown.
             plain={framed}
@@ -1017,6 +1039,9 @@ const textCursor = Platform.select({
 });
 
 const styles = StyleSheet.create({
+  bare: {
+    height: TOOLS_SPACE,
+  },
   root: {
     flex: 1,
   },

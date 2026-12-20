@@ -9,16 +9,24 @@ import {
 
 import type { Point, Rect, Size } from './canvas-math';
 
+/** The canvas's dots are this far apart: a box's edges are all on them. */
+const DOT = GRID / 2;
 /** Between a section's edge and its cards, and between those. */
-const PAD = GRID / 2;
-/** At its sides a little more: words reach a card's own edge. */
-const SIDE = (3 * GRID) / 4;
+const PAD = DOT;
+/** At its sides more: words reach a card's own edge. */
+const SIDE = GRID;
 export const CARD_GAP = GRID / 2;
 /** Between sections: room for the clip that sticks up from each. */
 const BOX_GAP = (3 * GRID) / 2;
 
-/** How far a section's box reaches beyond its cards. */
-export const BOX_PAD = { x: SIDE, y: PAD } as const;
+/**
+ * How far a section's box reaches beyond its cards: `dot` is what their
+ * width and height are made up to first, so that its far edges are on dots.
+ */
+export const BOX_PAD = { x: SIDE, y: PAD, dot: DOT } as const;
+
+/** Up to the next dot. */
+const onDot = (length: number): number => Math.ceil(length / DOT) * DOT;
 
 /** The box around a section's cards; null without any. */
 export const boxAround = (cards: readonly Rect[]): Rect | null => {
@@ -27,8 +35,8 @@ export const boxAround = (cards: readonly Rect[]): Rect | null => {
     all && {
       x: all.x - SIDE,
       y: all.y - PAD,
-      w: Math.ceil(all.w) + 2 * SIDE,
-      h: Math.ceil(all.h) + 2 * PAD,
+      w: onDot(all.w) + 2 * SIDE,
+      h: onDot(all.h) + 2 * PAD,
     }
   );
 };

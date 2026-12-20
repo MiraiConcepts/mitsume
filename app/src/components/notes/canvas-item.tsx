@@ -44,6 +44,7 @@ import { FileCard, openOrSay } from './file-card';
 import { LinkCard } from './link-card';
 import { NoteInput } from './note-input';
 import { TaskBoxes } from './task-boxes';
+import { Flash } from './flash';
 import { cardMark } from './use-photo-menu';
 import { VideoCard } from './video-card';
 
@@ -214,6 +215,7 @@ export function CanvasItem({
         ) : (
           <ImageCard hash={item.displayHash} />
         )}
+        <Flash id={item.id} />
       </Animated.View>
     </GestureDetector>
   );

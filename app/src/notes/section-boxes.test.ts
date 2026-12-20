@@ -49,8 +49,8 @@ describe('arrangeSections', () => {
     );
     expect(isTidy(boxes)).toBe(true);
     for (const { x, w } of boxes) {
-      expect(w).toBe(240);
-      expect((x - boxes[0].x) % (240 + GAP)).toBe(0);
+      expect(w).toBe(256);
+      expect((x - boxes[0].x) % (256 + GAP)).toBe(0);
     }
     expect(places.get('photo-0')!.x).toBe(places.get('note-0')!.x);
     expect(places.get('photo-0')!.y - places.get('note-0')!.y).toBe(59);

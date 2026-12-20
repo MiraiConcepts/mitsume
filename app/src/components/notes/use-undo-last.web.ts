@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import type { RefObject } from 'react';
 
 /**
- * mod+Z right after a step that offers Undo (a card deleted, photos pasted)
+ * mod+Z right after a step of the canvas's (a card archived, photos pasted)
  * takes it back, even with the caret in a text field, whose own undo knows
  * nothing of it. Once you type, the key is the field's again.
  */
@@ -18,7 +18,6 @@ export function useUndoLast(
       e.stopPropagation();
       last.current.undo();
     };
-    // The toast stays: its Undo says what it's for.
     const onInput = () => {
       last.current = null;
     };

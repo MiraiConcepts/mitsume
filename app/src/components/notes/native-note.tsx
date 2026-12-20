@@ -75,7 +75,6 @@ export function NativeNote({
   onChangeText,
   onKeyPress,
   onCaret,
-  onRoom,
   onFocus,
   onBlur,
   plain,
@@ -86,8 +85,6 @@ export function NativeNote({
   value: string;
   onChangeText: (text: string) => void;
   onCaret: (caret: Selection) => void;
-  /** How wide the room after its last line's words is, as that changes. */
-  onRoom?: (room: number) => void;
   plain?: boolean;
   style?: StyleProp<TextStyle>;
 }) {
@@ -162,7 +159,6 @@ export function NativeNote({
             ingestDocument
           );
       }}
-      onRoom={onRoom && (({ nativeEvent: { room } }) => onRoom(room))}
       onOpenLink={({ nativeEvent: { url } }) => void Linking.openURL(url)}
     />
   );

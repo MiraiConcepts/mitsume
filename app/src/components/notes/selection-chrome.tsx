@@ -54,7 +54,7 @@ export function SelectionChrome({
 }: {
   rect: Rect;
   /** Drawn this much larger: around its section's box, when alone in it. */
-  outset?: { x: number; y: number };
+  outset?: { x: number; y: number; dot: number };
   settling: boolean;
   settle: SettleRect;
   tx: SharedValue<number>;
@@ -79,9 +79,13 @@ export function SelectionChrome({
     const h = settling ? settle.h.value : rect.h;
     const ox = outset?.x ?? 0;
     const oy = outset?.y ?? 0;
+    // As its box is (see boxAround): made up to the next dot.
+    const dot = outset?.dot;
+    const wide = dot ? Math.ceil(w / dot) * dot : w;
+    const high = dot ? Math.ceil(h / dot) * dot : h;
     return {
-      width: (w + 2 * ox) * z + 2 * BORDER_WIDTH,
-      height: (h + 2 * oy) * z + 2 * BORDER_WIDTH,
+      width: (wide + 2 * ox) * z + 2 * BORDER_WIDTH,
+      height: (high + 2 * oy) * z + 2 * BORDER_WIDTH,
       transform: [
         { translateX: (x - ox) * z + tx.value - BORDER_WIDTH },
         { translateY: (y - oy) * z + ty.value - BORDER_WIDTH },

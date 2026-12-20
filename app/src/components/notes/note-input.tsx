@@ -44,7 +44,6 @@ function PlainInput({
   plain: _plain,
   margin: _margin,
   onContentHeight: _onContentHeight,
-  onRoom: _onRoom,
   onFocus,
   onBlur,
   ...props
@@ -60,8 +59,6 @@ function PlainInput({
   margin?: boolean;
   /** There: how high its text is, whenever that changes. */
   onContentHeight?: (height: number) => void;
-  /** In Android's own field: the room after its last line's words. */
-  onRoom?: (room: number) => void;
 }) {
   const hub = useEditorHub();
   const field = useRef<TextInput>(null);

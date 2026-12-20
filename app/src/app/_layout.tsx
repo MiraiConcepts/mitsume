@@ -9,8 +9,8 @@ import { BootScreen } from '@/components/boot-screen';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { useSilentReload } from '@/hooks/use-silent-reload';
 
-// Ours come with a toast of their own; a development build's banner for them
-// would only cover the bar at the foot. They are still logged.
+// Ours are only logged: a development build's banner for them would cover the
+// bar at the foot.
 LogBox.ignoreLogs([/^mitsume:/]);
 
 export default function RootLayout() {

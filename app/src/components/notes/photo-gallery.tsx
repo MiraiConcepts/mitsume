@@ -2,6 +2,8 @@ import { Image } from 'expo-image';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Flash } from './flash';
+
 import { Spacing, theme } from '@/constants/theme';
 import { masonry } from '@/notes/masonry';
 import { isFileItem } from '@/notes/types';
@@ -120,6 +122,7 @@ function Photo({
         contentPosition="top"
       />
       {selected && <SelectedEdge />}
+      <Flash id={photo.id} />
     </Pressable>
   );
 }

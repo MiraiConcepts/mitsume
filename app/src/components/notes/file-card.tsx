@@ -6,19 +6,17 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 import { aboutFile } from '@/notes/files';
 import { openFile } from '@/notes/open-file';
-import { showToast } from '@/utils/toast';
 
 import { SelectedEdge } from './selected-edge';
 import { cardMark } from './use-photo-menu';
 
 import type { FileItem } from '@/notes/types';
 
-/** Opens the file, or says that it couldn't. */
+/** Opens the file; one that can't be opened is only logged. */
 export const openOrSay = (file: FileItem) =>
-  void openFile(file).catch((error) => {
-    console.warn('mitsume: could not open the file', error);
-    showToast({ icon: 'alert', message: 'Couldn’t open it' });
-  });
+  void openFile(file).catch((error) =>
+    console.warn('mitsume: could not open the file', error)
+  );
 
 /** A file in the notes, a row to itself; pressing it opens it. */
 export function FileRow({

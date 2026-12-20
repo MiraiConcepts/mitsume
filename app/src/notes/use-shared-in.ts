@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { showToast } from '@/utils/toast';
-
 import Files from '../../modules/mitsume-files';
 
 import type { SharedFile } from '../../modules/mitsume-files';
@@ -15,13 +13,8 @@ export function useSharedIn(): { files: SharedFile[]; done: () => void } {
     if (!Files) return;
     const look = () =>
       void Files?.takeShared().then(
-        ({ files: more, unreadable }) => {
+        ({ files: more }) => {
           if (more.length > 0) setFiles((before) => [...before, ...more]);
-          if (unreadable > 0)
-            showToast({
-              icon: 'alert',
-              message: 'Couldn’t read what was shared',
-            });
         },
         (error) =>
           console.warn('mitsume: could not take what was shared', error)

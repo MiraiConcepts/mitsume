@@ -10,7 +10,6 @@ import { useDismiss } from '@/hooks/use-dismiss';
 import { saveMarkdown } from '@/notes/save-markdown';
 import { useSyncStatus } from '@/notes/use-sync-status';
 import { setSettings, useSettings } from '@/settings/settings';
-import { showToast } from '@/utils/toast';
 
 import { PageTitle } from './page-title';
 
@@ -43,14 +42,8 @@ export function SettingsScreen({
   useDismiss(onClose);
 
   const onExport = () =>
-    void saveMarkdown(handle.store.exportMarkdown()).then(
-      (saved) => {
-        if (saved) showToast({ icon: 'check', message: 'Notes exported' });
-      },
-      (error) => {
-        console.warn('mitsume: could not export', error);
-        showToast({ icon: 'alert', message: 'Couldn’t export your notes' });
-      }
+    void saveMarkdown(handle.store.exportMarkdown()).catch((error) =>
+      console.warn('mitsume: could not export', error)
     );
 
   return (
