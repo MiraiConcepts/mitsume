@@ -30,12 +30,6 @@ export const STEP = BUTTON + GAP;
 /** Distinguishes a drag from a click. */
 const DRAG_MIN_DISTANCE = 4;
 
-/**
- * The foot's own shade, in place of a line: deeper than the rail, so that it
- * is neither the leaves above it nor the page beside it.
- */
-const FOOT = '#0D0C11';
-
 /** How wide the rail is, before any safe-area inset. */
 export const RAIL = 56;
 
@@ -51,9 +45,8 @@ const PAGES = [
 
 /**
  * The rail on the far left: an icon per leaf (the open one in the accent
- * color, with a bar at the rail's edge). At its foot, in another shade and always
+ * color, with a bar at the rail's edge). At its foot, under a line and always
  * there: + to add a leaf via the icon picker, the archive and the settings.
- * Leaves that are scrolled out of sight under the foot go under its shadow.
  * A press on the open leaf, or a right-click (a long press on Android) on any,
  * opens its menu. With a mouse, drag one up or down to reorder.
  */
@@ -91,14 +84,6 @@ export function LeafBar({
   // The leaf being dragged and how far. Ephemeral — only the drop is written
   // to the doc, so peers see one move, not every pixel of it.
   const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
-  // How far the leaves are from the end of their scroll: more are below.
-  const scroll = useRef({ offset: 0, view: 0, all: 0 });
-  const [more, setMore] = useState(false);
-  const scrolled = (next: Partial<typeof scroll.current>) => {
-    Object.assign(scroll.current, next);
-    const { offset, view, all } = scroll.current;
-    setMore(all - view - offset > 1);
-  };
 
   const targetIndex = useCallback(
     (id: string, dy: number) => {
@@ -146,10 +131,6 @@ export function LeafBar({
         ]}
         showsVerticalScrollIndicator={false}
         style={styles.leaves}
-        scrollEventThrottle={32}
-        onScroll={(e) => scrolled({ offset: e.nativeEvent.contentOffset.y })}
-        onLayout={(e) => scrolled({ view: e.nativeEvent.layout.height })}
-        onContentSizeChange={(_width, height) => scrolled({ all: height })}
       >
         {leaves.map((leaf, index) => (
           <LeafButton
@@ -171,11 +152,10 @@ export function LeafBar({
       <View
         style={[
           styles.foot,
-          more && styles.over,
           {
             marginLeft: insets.left,
             paddingBottom: Spacing.one + insets.bottom,
-            backgroundColor: FOOT,
+            borderTopColor: theme.border,
           },
         ]}
       >
@@ -325,11 +305,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: GAP,
     paddingTop: Spacing.two,
-    // Over the leaves, for its shadow to fall on them.
-    zIndex: 1,
-  },
-  over: {
-    boxShadow: '0 -10px 12px rgba(0, 0, 0, 0.45)',
+    borderTopWidth: 1,
   },
   list: {
     alignItems: 'center',

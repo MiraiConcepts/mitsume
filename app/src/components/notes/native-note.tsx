@@ -2,15 +2,16 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Linking, StyleSheet } from 'react-native';
 
 import { AccentColor, theme } from '@/constants/theme';
-import { assistChange } from '@/notes/text-edit';
+import { ingestDocument } from '@/notes/ingest';
 import { useSettings } from '@/settings/settings';
 
 import { MitsumeEditor } from '../../../modules/mitsume-editor';
-import { applyEdit } from './apply-edit';
 import { useEditorHub } from './editor-hub';
+import { placeReady } from './place-ready';
 
 import type { EditorHandle } from '../../../modules/mitsume-editor';
 import type { Selection } from '@/notes/text-edit';
+import type { DocumentPickerAsset } from 'expo-document-picker';
 import type { Ref } from 'react';
 import type {
   StyleProp,
@@ -65,8 +66,8 @@ const hex = (color: unknown, or: string): string =>
 
 /**
  * A note in Android's own text field, its Markdown drawn as you type (see
- * modules/mitsume-editor). The note's lists and task boxes are continued
- * here, as in every field; the boxes themselves are the field's.
+ * modules/mitsume-editor). Its lists and task boxes are the field's own
+ * doing, as you type.
  */
 export function NativeNote({
   ref,
@@ -74,6 +75,7 @@ export function NativeNote({
   onChangeText,
   onKeyPress,
   onCaret,
+  onRoom,
   onFocus,
   onBlur,
   plain,
@@ -84,6 +86,8 @@ export function NativeNote({
   value: string;
   onChangeText: (text: string) => void;
   onCaret: (caret: Selection) => void;
+  /** How wide the room after its last line's words is, as that changes. */
+  onRoom?: (room: number) => void;
   plain?: boolean;
   style?: StyleProp<TextStyle>;
 }) {
@@ -129,11 +133,9 @@ export function NativeNote({
         code: theme.backgroundSelected,
       }}
       style={box as ViewStyle}
-      onChangeText={({ nativeEvent: { text } }) => {
-        const assisted = assistChange(value, text, field.selectionStart);
-        if (assisted) applyEdit(input, text, assisted, onChangeText);
-        else onChangeText(text);
-      }}
+      // Lists and boxes are the field's own doing (Assist.kt): typing is
+      // faster than a round trip through here.
+      onChangeText={({ nativeEvent: { text } }) => onChangeText(text)}
       onSelection={({ nativeEvent: caret }) => {
         field.told(caret);
         onCaret(caret);
@@ -151,6 +153,16 @@ export function NativeNote({
       onKey={({ nativeEvent }) =>
         onKeyPress?.({ nativeEvent, target: input } as never)
       }
+      onPaste={({ nativeEvent: { files } }) => {
+        const place = hub.photoSpot();
+        if (place)
+          void placeReady(
+            place,
+            files as DocumentPickerAsset[],
+            ingestDocument
+          );
+      }}
+      onRoom={onRoom && (({ nativeEvent: { room } }) => onRoom(room))}
       onOpenLink={({ nativeEvent: { url } }) => void Linking.openURL(url)}
     />
   );

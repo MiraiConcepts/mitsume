@@ -449,6 +449,7 @@ export function OpenLeaf({
             photosAfter={photosAfter}
             onAddLinks={addLinks}
             onCopySection={copySection}
+            onCopyPhoto={copyPhoto}
             onArchiveSection={archiveSection}
             onShowPhoto={openPhoto}
             photosOnCanvas={showCanvas}

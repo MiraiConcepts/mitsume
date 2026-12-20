@@ -23,8 +23,6 @@ import {
 } from './use-shortcuts';
 import { ViewSwitch } from './view-switch';
 
-import app from '../../../app.json';
-
 import type { EditorHub } from './editor-hub';
 import type { PhotoAction } from './photo-actions';
 import type { LeafView } from './view-switch';
@@ -139,9 +137,6 @@ export function ShortcutBar({
         },
       ]}
     >
-      <ThemedText themeColor="textSecondary" style={styles.version} aria-hidden>
-        v{app.expo.version}
-      </ThemedText>
       {switcher && <ViewSwitch {...switcher} />}
       <View style={styles.space} />
       <View style={[styles.entries, compact && styles.close]}>{entries}</View>
@@ -201,12 +196,6 @@ const keepFocus = Platform.select({
 const KEY_EDGE = '#4A4856';
 
 const styles = StyleSheet.create({
-  // Which app this is, seen at once: small, at the strip's left end.
-  version: {
-    fontSize: 10,
-    lineHeight: 12,
-    opacity: 0.6,
-  },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

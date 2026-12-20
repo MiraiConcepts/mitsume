@@ -35,7 +35,7 @@ import { NoteInput } from './note-input';
 import { hasEditor } from '../../../modules/mitsume-editor';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
-import { SectionTools } from './section-tools';
+import { SectionTools, TOOLS_ROOM } from './section-tools';
 import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
 import { usePhotoSpot } from './use-photo-spot';
@@ -132,6 +132,7 @@ export function Notepad({
   photosAfter,
   onAddLinks,
   onCopySection,
+  onCopyPhoto,
   onArchiveSection,
   onShowPhoto,
   photosOnCanvas,
@@ -155,6 +156,8 @@ export function Notepad({
   onAddLinks: (id: string | null, caret: number, links: string[]) => AddedLinks;
   /** With the ids of all its chunks. */
   onCopySection: (ids: string[]) => void;
+  /** A photo held down: onto the clipboard. */
+  onCopyPhoto: (photo: ImageItem) => void;
   onArchiveSection: (ids: string[]) => void;
   /** Goes to a photo on the canvas. */
   onShowPhoto: (id: string) => void;
@@ -200,6 +203,17 @@ export function Notepad({
   const fields = useRef(new Map<string, TextInput>());
   const tailField = useRef<TextInput>(null);
   const scroller = useRef<ScrollView>(null);
+  // The notes whose last line has room after its words for a section's
+  // buttons (Android's own field says; elsewhere they get a row).
+  const [roomy, setRoomy] = useState<ReadonlySet<string>>(new Set());
+  const hasRoom = (id: string, room: boolean) =>
+    setRoomy((was) => {
+      if (was.has(id) === room) return was;
+      const next = new Set(was);
+      if (room) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   // Following the latest chunk: true until you scroll away from the end.
   const atEnd = useRef(true);
   const scrollTop = useRef(0);
@@ -800,6 +814,7 @@ export function Notepad({
                     onKeyPress(item === empty ? null : item.id, e)
                   }
                   onCaret={(caret) => carets.current.set(item.id, caret)}
+                  onRoom={(room) => hasRoom(item.id, room >= TOOLS_ROOM)}
                   onFocus={() => {
                     pasteAfter.current =
                       item !== empty ? item.id : last ? endOf(last.id) : null;
@@ -821,6 +836,7 @@ export function Notepad({
                     if (pressed && isFileItem(pressed)) openOrSay(pressed);
                     else onShowPhoto(id);
                   }}
+                  onHold={onCopyPhoto}
                   register={(id, view) => {
                     if (view) photoViews.current.set(id, view);
                     else photoViews.current.delete(id);
@@ -829,6 +845,7 @@ export function Notepad({
               )}
               {ended && (
                 <SectionTools
+                  over={isTextItem(item) && roomy.has(item.id)}
                   onMove={
                     store.isLastSection(leafId, ended)
                       ? undefined
@@ -860,6 +877,7 @@ function TextChunk({
   onChange,
   onKeyPress,
   onCaret,
+  onRoom,
   onFocus,
   onBlur,
 }: {
@@ -874,6 +892,7 @@ function TextChunk({
   onChange: (next: string) => void;
   onKeyPress: (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => void;
   onCaret: (caret: { start: number; end: number }) => void;
+  onRoom: (room: number) => void;
   onFocus: () => void;
   onBlur: () => void;
 }) {
@@ -911,6 +930,7 @@ function TextChunk({
             onChangeText={onChange}
             onKeyPress={onKeyPress}
             onCaret={onCaret}
+            onRoom={onRoom}
             native={hasEditor}
             // The address in a link's card is no Markdown.
             plain={framed}

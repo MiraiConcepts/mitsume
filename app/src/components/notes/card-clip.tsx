@@ -24,8 +24,10 @@ const HEIGHT = 30;
 const ABOVE = 18;
 /** How long it takes to be lifted, or set down. */
 const LIFT_MS = 140;
+/** The least it shrinks to, of its full size. */
+const SMALLEST = 0.5;
 /** Room around it to take hold of. */
-const REACH = 6;
+const REACH = 10;
 
 /**
  * A wire paper clip seen from the front, clipped over a top edge: the long
@@ -77,39 +79,74 @@ export function CardClip({
   onEnd: () => void;
   onCancel: () => void;
 }) {
-  const gesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .minDistance(1)
-        .runOnJS(true)
-        .onBegin(() => onBegin(id))
-        .onChange((e) => onMoveBy(e.changeX, e.changeY))
-        .onEnd(onEnd)
-        .onFinalize(onCancel),
-    [id, onBegin, onMoveBy, onEnd, onCancel]
-  );
+  const gesture = useMemo(() => {
+    // From where the pointer went down, not from where the drag was known to
+    // be one: what it moved before that would be lost, and the card left
+    // that far behind it (as in the rail: see LeafButton).
+    const from = { x: 0, y: 0 };
+    const told = { x: 0, y: 0 };
+    return Gesture.Pan()
+      .minDistance(1)
+      .runOnJS(true)
+      .onBegin((e) => {
+        from.x = e.absoluteX;
+        from.y = e.absoluteY;
+        told.x = 0;
+        told.y = 0;
+        onBegin(id);
+      })
+      .onChange((e) => {
+        const x = e.absoluteX - from.x;
+        const y = e.absoluteY - from.y;
+        onMoveBy(x - told.x, y - told.y);
+        told.x = x;
+        told.y = y;
+      })
+      .onEnd(onEnd)
+      .onFinalize(onCancel);
+  }, [id, onBegin, onMoveBy, onEnd, onCancel]);
   const lift = useSharedValue(0);
   useEffect(() => {
     lift.value = withTiming(held ? 1 : 0, { duration: LIFT_MS });
   }, [held, lift]);
-  const animated = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: rect.x * zoom.value + tx.value + inset },
-      { translateY: rect.y * zoom.value + ty.value - ABOVE - REACH },
-      { translateY: -4 * lift.value },
-      { rotate: `${-8 * lift.value}deg` },
-      { scale: 1 + 0.1 * lift.value },
-    ],
-  }));
+  // The clip is as large as its card looks: smaller as the canvas is zoomed
+  // out, though no smaller than half. From there it stands on the card's
+  // edge and no longer over it, so that it never hides the card's words.
+  const placed = useAnimatedStyle(() => {
+    const z = zoom.value;
+    const size = Math.min(1, Math.max(SMALLEST, z));
+    const above = z < SMALLEST ? HEIGHT * size + 1 : ABOVE * size;
+    const left = rect.x * z + tx.value + (inset + REACH) * size;
+    const top = rect.y * z + ty.value - above;
+    return {
+      transform: [
+        // Its middle, less half the room around it to take hold of.
+        { translateX: left + (WIDTH * size) / 2 - (WIDTH + 2 * REACH) / 2 },
+        { translateY: top + (HEIGHT * size) / 2 - (HEIGHT + 2 * REACH) / 2 },
+      ],
+    };
+  });
+  const drawn = useAnimatedStyle(() => {
+    const size = Math.min(1, Math.max(SMALLEST, zoom.value));
+    return {
+      transform: [
+        { translateY: -4 * lift.value },
+        { rotate: `${-8 * lift.value}deg` },
+        { scale: size * (1 + 0.1 * lift.value) },
+      ],
+    };
+  });
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View
         testID={own ? 'own-clip' : 'card-clip'}
         accessibilityLabel="Move"
-        style={[styles.clip, webCursor('grab'), animated]}
+        style={[styles.clip, webCursor('grab'), placed]}
         collapsable={false}
       >
-        <SvgXml xml={clip(AccentColor)} />
+        <Animated.View style={drawn}>
+          <SvgXml xml={clip(AccentColor)} />
+        </Animated.View>
       </Animated.View>
     </GestureDetector>
   );

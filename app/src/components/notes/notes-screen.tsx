@@ -145,11 +145,9 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   if (leaving && keyboardNow === 0) setLeaving(false);
   const keyboard = leaving ? 0 : keyboardNow;
   const narrow = width < SPLIT_MIN_WIDTH;
-  // The keyboard covers the bottom edge.
-  const besideKeyboard = useMemo(
-    () => (keyboard > 0 ? { ...insets, bottom: 0 } : insets),
-    [insets, keyboard]
-  );
+  // The bottom edge is the system's: a band of its own under everything,
+  // which the keyboard covers when it is up (see below).
+  const besideKeyboard = useMemo(() => ({ ...insets, bottom: 0 }), [insets]);
   // Snapshot subscribes this component to leaf changes (from this device or
   // a remote peer); the store keeps the single sorting rule.
   const snapshot = useYSnapshot<unknown>(store.leaves);
@@ -400,12 +398,20 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
             </View>
           </SafeAreaInsetsContext>
         </EditorHubContext>
+        {/* Where Android's navigation is: black, as part of the phone and
+            not of the app. */}
+        {keyboard === 0 && insets.bottom > 0 && (
+          <View style={[styles.navigation, { height: insets.bottom }]} />
+        )}
       </View>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
+  navigation: {
+    backgroundColor: '#000000',
+  },
   root: {
     flex: 1,
   },

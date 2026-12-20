@@ -19,7 +19,12 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
+import android.webkit.MimeTypeMap
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.view.ContentInfoCompat
+import androidx.core.view.OnReceiveContentListener
+import androidx.core.view.ViewCompat
+import java.io.File
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -41,6 +46,8 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   private val onOpenLink by EventDispatcher()
   private val onSelection by EventDispatcher()
   private val onKey by EventDispatcher()
+  private val onPaste by EventDispatcher()
+  private val onRoom by EventDispatcher()
 
   private var look = Look(Color.WHITE, Color.YELLOW, Color.GRAY, Color.BLUE, Color.LTGRAY, Color.DKGRAY)
   private var boxes: List<Box> = emptyList()
@@ -49,8 +56,13 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   // The lines last drawn with their signs shown.
   private var shown = -1 to -1
   private var applying = false
+  // Where one character was just typed, and whether a rule is at work on it.
+  private var typed = -1
+  private var assisting = false
   private val told = ArrayDeque<String>()
   private var fitted = -1
+  // How much of the last line is free, as last told.
+  private var room = -1
   // As written, with no Markdown drawn: a link's address in its card.
   private var plain = false
   private val field = Field(context)
@@ -63,8 +75,21 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
     addView(field, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     field.addTextChangedListener(object : TextWatcher {
       override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+      override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+        typed = if (before == 0 && count == 1) start else -1
+      }
+
       override fun afterTextChanged(s: Editable) {
+        // One character typed: a rule may make more of it (see Assist). What
+        // it writes comes through here again, and is what is told.
+        val at = typed
+        typed = -1
+        if (at in 0 until s.length && !applying && !assisting && !plain) {
+          assisting = true
+          val changed = Assist.typed(s, at)
+          assisting = false
+          if (changed) return
+        }
         restyle(force = true)
         if (applying) return
         val text = s.toString()
@@ -190,6 +215,15 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
     )
     val high = field.measuredHeight
     field.layout(0, 0, wide, high)
+    // The room after the last line's words: the notes put a section's
+    // buttons there, when they fit.
+    field.layout?.let { lines ->
+      val free = ((wide - lines.getLineRight(lines.lineCount - 1)) / resources.displayMetrics.density).toInt()
+      if (free != room) {
+        room = free
+        onRoom(mapOf("room" to free))
+      }
+    }
     if (high == fitted) return
     fitted = high
     shadowNodeProxy.setStyleSize(null, (high / resources.displayMetrics.density).toDouble())
@@ -200,8 +234,14 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
     if (w != oldw) post(::fit)
-    // Grown by a line: the caret may be under the keyboard now.
-    if (h != oldh) post { field.showCaret() }
+    // Grown by a line: the caret may be under the keyboard now. What is
+    // around it is laid out a moment after it is, and only then is there
+    // room to scroll to: asked again once that has happened.
+    if (h != oldh) {
+      post { field.showCaret() }
+      postDelayed({ field.showCaret() }, 60)
+      postDelayed({ field.showCaret() }, 180)
+    }
   }
 
   /** The field itself: no frame, no scrolling of its own, and boxes to tick. */
@@ -231,6 +271,35 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
       } catch (_: RuntimeException) {
         Typeface.MONOSPACE
       }
+      // Pictures the keyboard pastes or sends (its clipboard, a GIF): each
+      // is copied into the app, as it can only be read while this runs, and
+      // told to the notes, which add it as any photo. Text goes on as usual.
+      ViewCompat.setOnReceiveContentListener(
+        this,
+        arrayOf("image/*"),
+        OnReceiveContentListener { _, payload ->
+          val split = payload.partition { it.uri != null }
+          val files = mutableListOf<Map<String, String>>()
+          val clip = split.first?.clip
+          for (i in 0 until (clip?.itemCount ?: 0)) {
+            val uri = clip!!.getItemAt(i).uri ?: continue
+            val type = context.contentResolver.getType(uri) ?: "image/png"
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "png"
+            val name = "pasted-${System.currentTimeMillis()}-$i.$ext"
+            val copy = File(context.cacheDir, name)
+            try {
+              context.contentResolver.openInputStream(uri)?.use { from ->
+                copy.outputStream().use { to -> from.copyTo(to) }
+              } ?: continue
+            } catch (_: Exception) {
+              continue
+            }
+            files.add(mapOf("uri" to "file://${copy.absolutePath}", "name" to name, "mimeType" to type))
+          }
+          if (files.isNotEmpty()) onPaste(mapOf("files" to files))
+          split.second
+        }
+      )
       ready = true
     }
 

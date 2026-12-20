@@ -33,6 +33,7 @@ export function PhotoGallery({
   selectedId,
   onCanvas,
   onPress,
+  onHold,
   register,
 }: {
   photos: ImageItem[];
@@ -40,6 +41,8 @@ export function PhotoGallery({
   /** Pressing one shows it on the canvas, not over the whole screen. */
   onCanvas: boolean;
   onPress: (id: string) => void;
+  /** Held down (a long press, or a long click): copies it. */
+  onHold: (photo: ImageItem) => void;
   /** Hears each photo's view, to scroll to it. */
   register: (id: string, view: View | null) => void;
 }) {
@@ -60,6 +63,7 @@ export function PhotoGallery({
                   selected={photo.id === selectedId}
                   label={onCanvas ? 'Photo, show on the canvas' : 'Photo, open'}
                   onPress={() => onPress(photo.id)}
+                  onHold={() => onHold(photo)}
                   register={(view) => register(photo.id, view)}
                 />
               ))}
@@ -85,12 +89,14 @@ function Photo({
   selected,
   label,
   onPress,
+  onHold,
   register,
 }: {
   photo: ImageItem;
   selected: boolean;
   label: string;
   onPress: () => void;
+  onHold: () => void;
   register: (view: View | null) => void;
 }) {
   const url = useBlobUrl(photo.displayHash);
@@ -103,6 +109,7 @@ function Photo({
       accessibilityRole="imagebutton"
       accessibilityLabel={label}
       onPress={onPress}
+      onLongPress={onHold}
       // Keyboard focus belongs to the note fields.
       focusable={false}
     >

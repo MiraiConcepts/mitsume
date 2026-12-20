@@ -22,6 +22,12 @@ export type EditorProps = {
   onFocusChange?: (event: { nativeEvent: { focused: boolean } }) => void;
   /** A link was pressed while the note wasn't being written in. */
   onOpenLink?: (event: { nativeEvent: { url: string } }) => void;
+  /** Pictures the keyboard pasted, copied into the app. */
+  onPaste?: (event: {
+    nativeEvent: { files: { uri: string; name: string; mimeType: string }[] };
+  }) => void;
+  /** How wide the room after the last line's words is now. */
+  onRoom?: (event: { nativeEvent: { room: number } }) => void;
   /** Backspace with nothing before the caret to take. */
   onKey?: (event: { nativeEvent: { key: 'Backspace' } }) => void;
   /** As `#RRGGBB`. */

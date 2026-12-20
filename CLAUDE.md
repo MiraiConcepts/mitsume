@@ -18,13 +18,13 @@ canvas. Moving a card never changes the notes order (a separate per-leaf root ar
 The **rail** on the far left switches and reorders (mouse drag, web only)
 leaves; pressing the open one, or right-click / Android long-press on any,
 opens its menu: change icon, move, tidy, archive (never the last one). A leaf
-always opens on its notes. At the rail's foot, in a shade of its own and always there,
+always opens on its notes. At the rail's foot, under a line and always there,
 are + (a new leaf, by the icon picker), the archive and the settings
 (`app/src/settings/`), kept per device, not synced.
 
-The **strip** along the bottom (`shortcut-bar.tsx`) adds photos, files, a tick box or a
-divider to the note you are in. The app's version is shown small at its
-left end. (`offline-strip.tsx` is something else: the notice at the top.)
+The **strip** along the bottom (`shortcut-bar.tsx`) adds photos, files, a
+tick box or a divider to the note you are in. (`offline-strip.tsx` is
+something else: the notice at the top.)
 
 Nothing is deleted outright: cards and leaves go to the **archive**, to put
 back or delete for good there. Archived cards are plain JSON in the root map
