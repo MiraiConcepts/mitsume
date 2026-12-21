@@ -8,7 +8,11 @@ export function useShortcuts(_hub: EditorHub): void {}
 export const HAS_CAMERA = true;
 
 /** What the legend shows: here, what to type. */
-export const SHORTCUT_LABELS = { box: '[] space', break: '---' };
+export const SHORTCUT_LABELS: { box: string; break: string; search?: string } =
+  { box: '[] space', break: '---' };
+
+/** The search has no key here. */
+export function useSearchKey(_onSearch: () => void): void {}
 
 /** None: what you can do to a photo is there as buttons. */
 export const ACTION_KEYS: Partial<Record<PhotoAction['keys'], string>> = {};

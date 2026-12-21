@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
@@ -9,6 +9,7 @@ import { useDismiss } from '@/hooks/use-dismiss';
 import { RAIL } from './leaf-bar';
 
 import type { ReactNode } from 'react';
+import type { ViewStyle } from 'react-native';
 
 /** Between it and the rail, and the least to the edges. */
 const GAP = Spacing.two;
@@ -23,11 +24,14 @@ export type Room = { width: number; height: number };
  */
 export function RailPopover({
   at,
+  dim = false,
   onClose,
   children,
 }: {
   /** How far down the button is. */
   at: number;
+  /** All else goes dark behind it: it is about more than the rail. */
+  dim?: boolean;
   onClose: () => void;
   children: (room: Room) => ReactNode;
 }) {
@@ -55,7 +59,7 @@ export function RailPopover({
         accessibilityLabel="Close"
         onPress={onClose}
         focusable={false}
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, dim && styles.dim]}
       />
       {area && (
         <ThemedView
@@ -90,6 +94,13 @@ const styles = StyleSheet.create({
   over: {
     ...StyleSheet.absoluteFill,
     zIndex: 1,
+  },
+  // Dark, and on web out of focus too (native has no such blur).
+  dim: {
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    ...Platform.select({
+      web: { backdropFilter: 'blur(6px)' } as unknown as ViewStyle,
+    }),
   },
   card: {
     position: 'absolute',

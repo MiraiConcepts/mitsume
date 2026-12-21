@@ -61,6 +61,8 @@ export function OpenLeaf({
   tidying,
   onTidied,
   onActions,
+  goTo,
+  onArrived,
 }: {
   leafId: string;
   store: NotesStore;
@@ -75,6 +77,12 @@ export function OpenLeaf({
   onTidied: () => void;
   /** What can be done to the selected photo or file, for the bar. */
   onActions: (actions: PhotoAction[] | null) => void;
+  /**
+   * A note found by searching, to open at or go to; `onArrived` (stable) once
+   * it is taken.
+   */
+  goTo: Spotlight | null;
+  onArrived: () => void;
 }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectedId = selection?.id ?? null;
@@ -314,7 +322,15 @@ export function OpenLeaf({
   );
 
   // The note whose card was last double-clicked; `at` makes a repeat count.
-  const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
+  const [spotlight, setSpotlight] = useState<Spotlight | null>(goTo);
+  const [taken, setTaken] = useState(goTo);
+  if (goTo && goTo !== taken) {
+    setTaken(goTo);
+    setSpotlight(goTo);
+  }
+  useEffect(() => {
+    if (goTo) onArrived();
+  }, [goTo, onArrived]);
   const spotlightNote = useCallback(
     (id: string) => setSpotlight({ id, at: Date.now() }),
     []

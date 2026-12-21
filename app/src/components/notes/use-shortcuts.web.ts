@@ -18,11 +18,31 @@ const isTouch =
 export const HAS_CAMERA = isTouch;
 
 /** What the legend shows: the keys, or on a phone what to type. */
-export const SHORTCUT_LABELS = isTouch
-  ? { box: '[] space', break: '---' }
-  : isMac
-    ? { box: '⌘ K', break: '⌘ Enter' }
-    : { box: 'Ctrl K', break: 'Ctrl Enter' };
+export const SHORTCUT_LABELS: { box: string; break: string; search?: string } =
+  isTouch
+    ? { box: '[] space', break: '---' }
+    : isMac
+      ? { box: '⌘ K', break: '⌘ Enter', search: '⌘ F' }
+      : { box: 'Ctrl K', break: 'Ctrl Enter', search: 'Ctrl F' };
+
+/**
+ * mod+F opens the app's search, wherever the caret is, in place of the
+ * browser's: that one looks through the open leaf only, and not all of that.
+ * `onSearch` must be referentially stable.
+ */
+export function useSearchKey(onSearch: () => void): void {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
+      e.preventDefault();
+      e.stopPropagation();
+      onSearch();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [onSearch]);
+}
 
 /** The same for what you can do to a photo. */
 export const ACTION_KEYS: Partial<Record<PhotoAction['keys'], string>> = isTouch

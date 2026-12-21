@@ -8,10 +8,12 @@ import {
   CameraIcon,
   CheckboxIcon,
   PhotoIcon,
+  SearchIcon,
 } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { IconColors } from '@/constants/leaf-colors';
 import { Spacing, theme } from '@/constants/theme';
 
 import { attach } from './attach';
@@ -40,6 +42,7 @@ export function ShortcutBar({
   switcher,
   actions,
   onUse,
+  onSearch,
 }: {
   hub: EditorHub;
   /** The on-screen keyboard is up: it covers the navigation bar, so there is
@@ -50,6 +53,8 @@ export function ShortcutBar({
   actions: PhotoAction[] | null;
   /** Does it once the leaf is there to do it to: a page can be in its place. */
   onUse: (action: () => void) => void;
+  /** Opens the search, where this bar is the way to it: a wide screen. */
+  onSearch?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   useShortcuts(hub);
@@ -139,7 +144,18 @@ export function ShortcutBar({
     >
       {switcher && <ViewSwitch {...switcher} />}
       <View style={styles.space} />
-      <View style={[styles.entries, compact && styles.close]}>{entries}</View>
+      <View style={[styles.entries, compact && styles.close]}>
+        {entries}
+        {onSearch && (
+          <Entry
+            label="Search"
+            keys={SHORTCUT_LABELS.search}
+            onPress={onSearch}
+          >
+            <SearchIcon size={size} color={IconColors.blue} />
+          </Entry>
+        )}
+      </View>
     </ThemedView>
   );
 }

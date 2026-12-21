@@ -11,6 +11,7 @@ import {
   ArchiveIcon,
   LeafIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
 } from '@/components/icons';
 import { Tap } from '@/components/tap';
@@ -22,9 +23,10 @@ import { iconLabel } from '@/notes/leaf-icon-name';
 
 import type { LeafMeta } from '@/notes/types';
 
-const BUTTON = 48;
+/** The rail's one margin: beside a button, between two, and at each line. */
+const GAP = Spacing.two;
+const BUTTON = 40;
 const ICON = 28;
-const GAP = Spacing.one;
 /** One rail slot: a button plus the gap below it. */
 export const STEP = BUTTON + GAP;
 /** Distinguishes a drag from a click. */
@@ -44,8 +46,9 @@ const PAGES = [
 ] as const;
 
 /**
- * The rail on the far left: an icon per leaf (the open one in the accent
- * color, with a bar at the rail's edge). At its foot, under a line and always
+ * The rail on the far left: at its head, over a line, the search (where
+ * `onSearch` is given: a wide screen has it in the bar at the foot); then an icon per leaf (the open one in the accent color, with a bar
+ * at the rail's edge). At its foot, under a line and always
  * there: + to add a leaf via the icon picker, the archive and the settings.
  * A press on the open leaf, or a right-click (a long press on Android) on any,
  * opens its menu. With a mouse, drag one up or down to reorder.
@@ -61,6 +64,8 @@ export function LeafBar({
   onMove,
   page,
   onPage,
+  searching,
+  onSearch,
 }: {
   leaves: LeafMeta[];
   /** Null while the settings are open instead. */
@@ -78,6 +83,9 @@ export function LeafBar({
   /** What is open in place of a leaf. */
   page: Page | null;
   onPage: (page: Page) => void;
+  /** The search is open, beside its button. */
+  searching: boolean;
+  onSearch?: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const plus = useRef<View>(null);
@@ -121,13 +129,39 @@ export function LeafBar({
 
   return (
     <ThemedView type="frame" style={{ width: RAIL + insets.left }}>
+      {onSearch && (
+        <View
+          style={[
+            styles.head,
+            {
+              marginLeft: insets.left,
+              paddingTop: GAP + insets.top,
+              borderBottomColor: theme.border,
+            },
+          ]}
+        >
+          <Tap
+            accessibilityLabel="Search"
+            aria-selected={searching}
+            onPress={onSearch}
+            style={[
+              styles.button,
+              searching && { backgroundColor: theme.backgroundSelected },
+            ]}
+          >
+            <SearchIcon
+              size={ICON}
+              color={searching ? AccentColor : IconColors.grey}
+            />
+          </Tap>
+        </View>
+      )}
       <ScrollView
         contentContainerStyle={[
           styles.list,
-          {
-            paddingTop: Spacing.three + insets.top,
-            paddingLeft: insets.left,
-          },
+          { paddingLeft: insets.left },
+          // With no head over it, it is the list that clears the top edge.
+          !onSearch && { paddingTop: GAP + insets.top },
         ]}
         showsVerticalScrollIndicator={false}
         style={styles.leaves}
@@ -154,7 +188,7 @@ export function LeafBar({
           styles.foot,
           {
             marginLeft: insets.left,
-            paddingBottom: Spacing.one + insets.bottom,
+            paddingBottom: GAP + insets.bottom,
             borderTopColor: theme.border,
           },
         ]}
@@ -302,17 +336,22 @@ const styles = StyleSheet.create({
   leaves: {
     flex: 1,
   },
+  head: {
+    alignItems: 'center',
+    paddingBottom: GAP,
+    borderBottomWidth: 1,
+  },
   foot: {
     alignItems: 'center',
     gap: GAP,
-    paddingTop: Spacing.two,
+    paddingTop: GAP,
     borderTopWidth: 1,
   },
   list: {
     alignItems: 'center',
     gap: GAP,
-    // Clear of the line over the foot.
-    paddingBottom: Spacing.two,
+    // Clear of the lines under the head and over the foot.
+    paddingVertical: GAP,
   },
   button: {
     width: BUTTON,

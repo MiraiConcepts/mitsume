@@ -26,6 +26,11 @@ The **strip** along the bottom (`shortcut-bar.tsx`) adds photos, files, a
 tick box or a divider to the note you are in. (`offline-strip.tsx` is
 something else: the notice at the top.)
 
+**Search** (`notes/search.ts`, `search-panel.tsx`) looks through every leaf's
+text and file names. A narrow screen opens it from a magnifier at the rail's
+head, in a card beside the rail; a wide one from the strip or mod+F, over the
+middle of the window (`search-over.tsx`).
+
 Nothing is deleted outright: cards and leaves go to the **archive**, to put
 back or delete for good there. Archived cards are plain JSON in the root map
 `archive`; an archived leaf is only marked. Every device stores every photo,

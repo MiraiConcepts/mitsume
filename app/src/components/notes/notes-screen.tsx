@@ -42,9 +42,12 @@ import { OfflineStrip, STRIP } from './offline-strip';
 import { OpenLeaf } from './open-leaf';
 import { placeReady } from './place-ready';
 import { RailPopover } from './rail-popover';
+import { SearchOver } from './search-over';
+import { SearchPanel } from './search-panel';
 import { SettingsScreen } from './settings-screen';
 import { SharedScreen } from './shared-screen';
 import { ShortcutBar } from './shortcut-bar';
+import { useSearchKey } from './use-shortcuts';
 
 import type { NotesHandle } from '@/notes/doc';
 import type { Tidying } from './canvas-view';
@@ -57,6 +60,8 @@ import type { LeafView } from './view-switch';
  * The switch in the bottom bar flips it. A leaf always opens on its notes.
  */
 const SPLIT_MIN_WIDTH = 768;
+/** The most the search's card takes beside the rail. */
+const SEARCH_WIDTH = 440;
 
 /**
  * The whole app: opens the doc (local cache + sync), seeds the first leaf,
@@ -187,12 +192,33 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   const [page, setPage] = useState<Page | null>(null);
   const closePage = useCallback(() => setPage(null), []);
 
+  // The search, until a line is picked or it is left: on a narrow screen
+  // beside the rail's magnifier, on a wide one over the middle, from the bar
+  // at the foot or its key. What was looked for is kept for the next time.
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const startSearch = useCallback(() => setSearching(true), []);
+  const stopSearch = useCallback(() => setSearching(false), []);
+  useSearchKey(startSearch);
+  // The note a found line is in, for the leaf to open at.
+  const [goTo, setGoTo] = useState<{
+    leafId: string;
+    id: string;
+    at: number;
+  } | null>(null);
+  const arrived = useCallback(() => setGoTo(null), []);
+
   const selectLeaf = useCallback((id: string) => {
     setPage(null);
+    setSearching(false);
     setChosenId(id);
     setFlipped(null);
     saveActiveLeaf(id);
   }, []);
+  const openFound = (leafId: string, id: string) => {
+    selectLeaf(leafId);
+    setGoTo({ leafId, id, at: Date.now() });
+  };
   // Shared to mitsume from another app, and waiting for a leaf to go to.
   const { files: sharedIn, done: sharedDone } = useSharedIn();
   const receiving = sharedIn.length > 0;
@@ -308,6 +334,8 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                 onMove={moveLeaf}
                 page={page}
                 onPage={(next) => setPage(next === page ? null : next)}
+                searching={searching}
+                onSearch={narrow ? startSearch : undefined}
               />
               <View style={styles.beside}>
                 <SafeAreaInsetsContext value={aboveBar}>
@@ -330,6 +358,8 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                     ) : (
                       <OpenLeaf
                         key={activeId}
+                        goTo={goTo?.leafId === activeId ? goTo : null}
+                        onArrived={arrived}
                         leafId={activeId}
                         store={store}
                         showNotes={showNotes}
@@ -350,9 +380,41 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                     actions={actions}
                     onUse={use}
                     switcher={narrow ? { view, onView: viewLeaf } : undefined}
+                    onSearch={narrow || receiving ? undefined : startSearch}
                   />
                 </SafeAreaInsetsContext>
               </View>
+              {searching && !receiving && narrow && (
+                // Level with the magnifier, at the rail's head.
+                <RailPopover at={0} dim onClose={stopSearch}>
+                  {(room) => (
+                    <SearchPanel
+                      room={{
+                        ...room,
+                        width: Math.min(SEARCH_WIDTH, room.width),
+                      }}
+                      store={store}
+                      query={query}
+                      onQuery={setQuery}
+                      onOpen={openFound}
+                    />
+                  )}
+                </RailPopover>
+              )}
+              {searching && !receiving && !narrow && (
+                <SearchOver onClose={stopSearch}>
+                  {(room) => (
+                    <SearchPanel
+                      room={room}
+                      large
+                      store={store}
+                      query={query}
+                      onQuery={setQuery}
+                      onOpen={openFound}
+                    />
+                  )}
+                </SearchOver>
+              )}
               {pickerAt !== null && (
                 <RailPopover at={pickerAt - strip} onClose={closePicker}>
                   {(room) => <IconPicker room={room} onPick={addLeaf} />}
