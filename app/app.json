@@ -2,14 +2,14 @@
   "expo": {
     "name": "mitsume",
     "slug": "mitsume",
-    "version": "0.1.15",
+    "version": "0.1.16",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "mitsume",
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.miraiconcepts.mitsume",
-      "versionCode": 16,
+      "versionCode": 17,
       "adaptiveIcon": {
         "backgroundColor": "#FFBD4F",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
