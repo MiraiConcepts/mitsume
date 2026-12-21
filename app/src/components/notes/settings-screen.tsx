@@ -9,6 +9,7 @@ import { AccentColor, OnAccentColor, Spacing, theme } from '@/constants/theme';
 import { useDismiss } from '@/hooks/use-dismiss';
 import { saveMarkdown } from '@/notes/save-markdown';
 import { useSyncStatus } from '@/notes/use-sync-status';
+import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { setSettings, useSettings } from '@/settings/settings';
 
 import { PageTitle } from './page-title';
@@ -18,6 +19,12 @@ import app from '../../../app.json';
 
 import type { NotesHandle } from '@/notes/doc';
 import type { ReactNode } from 'react';
+
+const DAYS = [
+  ['1', '1 day'],
+  ['7', '7 days'],
+  ['30', '30 days'],
+] as const;
 
 const TEXT_SIZES = [
   ['small', 'Small'],
@@ -39,6 +46,9 @@ export function SettingsScreen({
   const insets = useSafeAreaInsets();
   const { textSize, crossOut } = useSettings();
   const sync = useSyncStatus(handle.provider);
+  // The one thing here that is for every device: they clear the same notes.
+  useYSnapshot<unknown>(handle.store.prefs);
+  const days = String(handle.store.temporalDays());
   useDismiss(onClose);
 
   const onExport = () =>
@@ -64,6 +74,12 @@ export function SettingsScreen({
           options={TEXT_SIZES}
           value={textSize}
           onChange={(next) => setSettings({ textSize: next })}
+        />
+        <Choice
+          label="Clear a temporal leaf's sections after"
+          options={DAYS}
+          value={days as (typeof DAYS)[number][0]}
+          onChange={(next) => handle.store.setTemporalDays(Number(next))}
         />
         <View>
           <Row

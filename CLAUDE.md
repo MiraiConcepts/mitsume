@@ -17,7 +17,11 @@ canvas. Moving a card never changes the notes order (a separate per-leaf root ar
 
 The **rail** on the far left switches and reorders (mouse drag, web only)
 leaves; pressing the open one, or right-click / Android long-press on any,
-opens its menu: change icon, move, tidy, archive (never the last one). A leaf
+opens its menu: change icon, pin, make temporal, move, tidy, archive (never the last one).
+Pinned leaves come first, over a line; one moves among its own kind only.
+A leaf made temporal there has its sections fade and, after the
+days set in the settings (synced, root map `prefs`), go to the archive
+(`timeLeft`, `clearOld` in the store; any open device does it). A leaf
 always opens on its notes. At the rail's foot, under a line and always there,
 are + (a new leaf, by the icon picker), the archive and the settings
 (`app/src/settings/`), kept per device, not synced.

@@ -14,7 +14,7 @@ import {
 import { KEPT_FILE_BYTES } from './files';
 import { LINK_SIZE, fitText } from './fit-text';
 import { iconLabel } from './leaf-icon-name';
-import { soleLink } from './links';
+import { soleLink, videoOf } from './links';
 import {
   CARD_GAP,
   arrangeCards,
@@ -51,6 +51,14 @@ export const UI_ORIGIN = Symbol('mitsume-ui');
  * undo, and ctrl+Z on the canvas should never unpick what you typed.
  */
 export const TYPING_ORIGIN = Symbol('mitsume-typing');
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** A temporal leaf's sections go after this many days, until you say other. */
+export const TEMPORAL_DAYS = 7;
+
+/** What a section of a temporal leaf has left (see timeLeft). */
+export type TimeLeft = { days: number; left: number; gone: boolean };
 
 /** A line that is only `---` splits a chunk there (the Markdown divider). */
 const SPLIT = /(^|\n)---[ \t]*(\n|$)/;
@@ -97,6 +105,8 @@ export function createNotesStore(doc: Y.Doc) {
    * as nobody writes in them there.
    */
   const archive = doc.getMap<ArchivedCards>('archive');
+  /** What is set for every device, unlike the settings, which are one's own. */
+  const prefs = doc.getMap<unknown>('prefs');
 
   const transactUI = (fn: () => void) => doc.transact(fn, UI_ORIGIN);
 
@@ -150,6 +160,7 @@ export function createNotesStore(doc: Y.Doc) {
    * Leaves in rail order. `order` is a fractional position written by
    * moveLeaf; leaves never moved fall back to createdAt, so leaves from
    * before reordering existed keep their creation order. Not archived ones.
+   * The pinned ones come first, in their own order.
    */
   const listLeaves = (): LeafMeta[] =>
     Array.from(leaves.entries())
@@ -161,9 +172,16 @@ export function createNotesStore(doc: Y.Doc) {
           icon: leaf.get('icon') as string,
           createdAt,
           order: (leaf.get('order') as number | undefined) ?? createdAt,
+          pinned: leaf.get('pinned') === true,
+          temporal: typeof leaf.get('temporal') === 'number',
         };
       })
-      .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          a.order - b.order ||
+          (a.id < b.id ? -1 : 1)
+      );
 
   /** Creates a leaf at the end of the rail and returns its id. Not undoable. */
   const createLeaf = (icon: string, now: number = Date.now()): string => {
@@ -176,11 +194,16 @@ export function createNotesStore(doc: Y.Doc) {
   /**
    * Moves a leaf to `toIndex` in rail order by giving it an order between its
    * new neighbours, so only the moved leaf is rewritten (two devices
-   * reordering different leaves both keep their move). Not undoable.
+   * reordering different leaves both keep their move). Not undoable. A
+   * pinned leaf stays among the pinned ones, and the others under them:
+   * further than that it goes to the end of its own.
    */
   const moveLeaf = (leafId: string, toIndex: number) => {
-    const others = listLeaves().filter((leaf) => leaf.id !== leafId);
-    const index = Math.max(0, Math.min(toIndex, others.length));
+    const all = listLeaves().filter((leaf) => leaf.id !== leafId);
+    const pinned = leaves.get(leafId)?.get('pinned') === true;
+    const others = all.filter((leaf) => leaf.pinned === pinned);
+    const first = pinned ? 0 : all.length - others.length;
+    const index = Math.max(0, Math.min(toIndex - first, others.length));
     const before = others[index - 1]?.order;
     const after = others[index]?.order;
     const order =
@@ -193,6 +216,45 @@ export function createNotesStore(doc: Y.Doc) {
             : 0;
     doc.transact(() => leafFor(leafId).set('order', order));
   };
+
+  /**
+   * Pins a leaf, as the last of the pinned ones, or lets it go again, as the
+   * first of the others: next to the line either way. Not undoable.
+   */
+  const pinLeaf = (leafId: string, pinned: boolean) => {
+    const others = listLeaves().filter(
+      (leaf) => leaf.id !== leafId && leaf.pinned === pinned
+    );
+    const order = pinned ? others.at(-1)?.order : others[0]?.order;
+    doc.transact(() => {
+      const leaf = leafFor(leafId);
+      if (pinned) leaf.set('pinned', true);
+      else leaf.delete('pinned');
+      if (order !== undefined) leaf.set('order', order + (pinned ? 1 : -1));
+    });
+  };
+
+  /**
+   * Makes a leaf temporal, or as the others again. It keeps since when: what
+   * was in it by then counts from there, not from when it was written.
+   */
+  const setLeafTemporal = (
+    leafId: string,
+    temporal: boolean,
+    now: number = Date.now()
+  ) =>
+    doc.transact(() => {
+      if (temporal) leafFor(leafId).set('temporal', now);
+      else leafFor(leafId).delete('temporal');
+    });
+
+  /** After how many days a temporal leaf's section goes; on every device. */
+  const temporalDays = (): number => {
+    const days = prefs.get('temporalDays');
+    return typeof days === 'number' && days > 0 ? days : TEMPORAL_DAYS;
+  };
+  const setTemporalDays = (days: number) =>
+    doc.transact(() => prefs.set('temporalDays', days));
 
   /** Gives a leaf another icon. Not undoable. */
   const setLeafIcon = (leafId: string, icon: string) =>
@@ -392,14 +454,17 @@ export function createNotesStore(doc: Y.Doc) {
     }
   };
 
-  /** What arrangeCards goes by. */
+  /**
+   * What arrangeCards goes by. A link is words too, and stays where it is
+   * among the notes: it belongs to the note before it. A video is a picture.
+   */
   const sizedOf = (leafId: string, ids: readonly string[]) =>
     ids.map((id) => {
-      const text = textOf(leafId, id);
+      const link = soleLink(textOf(leafId, id)?.toString() ?? '');
       return {
         ...rectOf(itemsMapFor(leafId).get(id)!),
         id,
-        words: text !== null && soleLink(text.toString()) === null,
+        words: textOf(leafId, id) !== null && (link === null || !videoOf(link)),
       };
     });
 
@@ -545,6 +610,61 @@ export function createNotesStore(doc: Y.Doc) {
     return text instanceof Y.Text ? text : null;
   };
 
+  /**
+   * Says that a chunk of a temporal leaf was written in just now: its section
+   * is fresh again. Not at every letter: once an hour says as much.
+   */
+  const touch = (leafId: string, id: string, now: number = Date.now()) => {
+    if (typeof leaves.get(leafId)?.get('temporal') !== 'number') return;
+    const yItem = itemsMapFor(leafId).get(id);
+    const touched = yItem?.get('touched');
+    if (yItem && !(typeof touched === 'number' && now - touched < HOUR))
+      yItem.set('touched', now);
+  };
+
+  /** When a chunk was made, which its id says (see createNoteId). */
+  const madeAt = (id: string, now: number): number => {
+    const at = parseInt(id.split('-')[0], 36);
+    return at > 1e12 && at <= now ? at : 0;
+  };
+
+  /**
+   * How long each chunk of a temporal leaf has left, by its section: whole
+   * `days` (the last one counts as 1), and how much of its time is `left`,
+   * from 1 down to 0, when it is `gone`. A section's time starts again when
+   * something is written or put in it. Null for any other leaf.
+   */
+  const timeLeft = (
+    leafId: string,
+    now: number = Date.now()
+  ): Map<string, TimeLeft> | null => {
+    const since = leaves.get(leafId)?.get('temporal');
+    if (typeof since !== 'number') return null;
+    const items = itemsMapFor(leafId);
+    const all = temporalDays() * DAY;
+    const times = new Map<string, TimeLeft>();
+    for (const ids of sections(leafId)) {
+      const fresh = Math.max(
+        since,
+        ...ids.map((id) => {
+          const touched = items.get(id)?.get('touched');
+          return Math.max(
+            madeAt(id, now),
+            typeof touched === 'number' && touched <= now ? touched : 0
+          );
+        })
+      );
+      const rest = fresh + all - now;
+      const time = {
+        days: Math.max(1, Math.ceil(rest / DAY)),
+        left: Math.max(0, Math.min(1, rest / all)),
+        gone: rest <= 0,
+      };
+      for (const id of ids) times.set(id, time);
+    }
+    return times;
+  };
+
   /** Rewrite a Y.Text as the smallest edit against its current body. */
   const applyText = (text: Y.Text, next: string) => {
     const { index, removed, inserted } = diffEdit(text.toString(), next);
@@ -579,6 +699,7 @@ export function createNotesStore(doc: Y.Doc) {
     const text = textOf(leafId, id);
     if (!text || text.toString() === next) return;
     doc.transact(() => {
+      touch(leafId, id);
       if (text.length > 0) {
         applyText(text, next);
         const wide = (itemsMapFor(leafId).get(id)?.get('w') as number) > SLOT;
@@ -754,6 +875,7 @@ export function createNotesStore(doc: Y.Doc) {
       () =>
         withRoom(leafId, (tidy) => {
           if (body) prev.insert(caret, caret > 0 ? `\n${body}` : body);
+          touch(leafId, prevId);
           itemsMapFor(leafId).delete(id);
           unlist(leafId, id);
           if (body && caret === 0) placeCard(leafId, prevId, tidy);
@@ -1129,7 +1251,8 @@ export function createNotesStore(doc: Y.Doc) {
   const archiveCards = (
     leafId: string,
     ids: readonly string[],
-    now: number = Date.now()
+    now: number = Date.now(),
+    as: string = createNoteId(now)
   ): string | null => {
     const items = itemsMapFor(leafId);
     const starts = sectionStarts(leafId);
@@ -1148,7 +1271,7 @@ export function createNotesStore(doc: Y.Doc) {
     // What started it can be a blank note that isn't kept.
     if (kept[0]) kept[0].section = starts.has(gone[0]);
     const stays = (id: string) => !gone.includes(id);
-    const id = createNoteId(now);
+    const id = as;
     transactUI(() => {
       if (kept.length > 0)
         archive.set(id, {
@@ -1210,6 +1333,9 @@ export function createNotesStore(doc: Y.Doc) {
         back.forEach((item, i) => {
           if (i === 0) item.section = index > 0 && (whole || leads);
           putItem(leafId, item);
+          // Back in a temporal leaf, it has all its time again.
+          items.get(item.id)?.delete('touched');
+          touch(leafId, item.id);
           listAfter(
             leafId,
             i > 0 ? back[i - 1].id : (order[index - 1] ?? null),
@@ -1250,10 +1376,35 @@ export function createNotesStore(doc: Y.Doc) {
     }
   };
 
+  /**
+   * Puts in the archive every section of a temporal leaf whose time is up,
+   * each as one thing to put back. Under a name its first chunk gives it: two
+   * devices that do so at once put away one thing, not two. A section with
+   * nothing written in it is left: it has nothing to lose. Returns how many.
+   */
+  const clearOld = (now: number = Date.now()): number => {
+    let cleared = 0;
+    for (const { id: leafId, temporal } of listLeaves()) {
+      if (!temporal) continue;
+      const times = timeLeft(leafId, now)!;
+      for (const ids of sections(leafId)) {
+        if (!times.get(ids[0])?.gone) continue;
+        const blank = ids.every((id) => textOf(leafId, id)?.length === 0);
+        if (blank) continue;
+        if (archiveCards(leafId, ids, now, `old-${ids[0]}`)) cleared += 1;
+      }
+    }
+    return cleared;
+  };
+
   /** Takes a leaf out of the rail, as it is. Refuses the last one there. */
   const archiveLeaf = (leafId: string, now: number = Date.now()): boolean => {
     if (listLeaves().length <= 1 || !leaves.has(leafId)) return false;
-    doc.transact(() => leafFor(leafId).set('archived', now));
+    doc.transact(() => {
+      // Put back, it is one of the others: what is pinned is what you use.
+      leafFor(leafId).delete('pinned');
+      leafFor(leafId).set('archived', now);
+    });
     return true;
   };
 
@@ -1406,6 +1557,13 @@ export function createNotesStore(doc: Y.Doc) {
     listLeaves,
     createLeaf,
     moveLeaf,
+    pinLeaf,
+    setLeafTemporal,
+    temporalDays,
+    setTemporalDays,
+    prefs,
+    timeLeft,
+    clearOld,
     setLeafIcon,
     countCards,
     hasSized,

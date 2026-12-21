@@ -44,6 +44,7 @@ import {
 import { toggleTask } from '@/notes/markdown';
 import { narrowest } from '@/notes/fit-text';
 import { BOX_PAD, boxAround } from '@/notes/section-boxes';
+import { fadeOf, useTimeLeft } from '@/notes/use-time-left';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 import { loadCamera, loadPinned, savePinned } from '@/notes/viewport-memory';
@@ -1061,6 +1062,7 @@ function Canvas({
     },
     [handlers, api]
   );
+  const times = useTimeLeft(store, canvasId, allItems);
   const boxes = sections.map((section) => ({
     ...section,
     rect: boxAround(section.ids.map((id) => placeOf(items[id])))!,
@@ -1104,6 +1106,7 @@ function Canvas({
               lit={id === pressed?.id || id === dragging?.id}
               lifted={id === dragging?.id && !dragging.to}
               over={id === (dragging ?? shove?.over)?.id}
+              fade={fadeOf(times?.get(id))}
               tx={tx}
               ty={ty}
               zoom={zoom}
@@ -1114,6 +1117,7 @@ function Canvas({
             key={item.id}
             item={item}
             hidden={!settled}
+            fade={fadeOf(times?.get(item.id))}
             raised={(dragged ?? shove?.over)?.ids.includes(item.id) ?? false}
             rect={placeOf(item)}
             settling={item.id === settlingId}
@@ -1177,6 +1181,8 @@ function Canvas({
               key={id}
               id={id}
               rect={rect}
+              days={times?.get(id)?.days}
+              fade={fadeOf(times?.get(id))}
               // Another one in your hand goes over it.
               under={
                 (dragging ?? shove?.over) != null &&

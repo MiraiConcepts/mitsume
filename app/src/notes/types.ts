@@ -8,6 +8,10 @@ export type LeafMeta = {
   createdAt: number;
   /** Rail position: the stored order, or createdAt for a leaf never moved. */
   order: number;
+  /** Kept at the head of the rail, over a line, with the others pinned. */
+  pinned: boolean;
+  /** Its sections go to the archive once nobody wrote in them for a while. */
+  temporal: boolean;
 };
 
 /** Where a card sits on its leaf's canvas: world coordinates, z stacks newest-on-top. */
@@ -24,6 +28,8 @@ type Placed = {
    * sectionStarts in the store).
    */
   section?: boolean;
+  /** When it was last written in, in a temporal leaf (see timeLeft). */
+  touched?: number;
   /** You dragged or resized it: Tidy leaves the cards of its section be. */
   placed?: boolean;
   /** You gave it its width: a long note then isn't widened by itself. */

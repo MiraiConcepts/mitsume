@@ -10,13 +10,23 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { TimerIcon } from '@/components/icons';
+import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { AccentTint, FontFamily, Spacing, theme } from '@/constants/theme';
+import {
+  AccentColor,
+  AccentTint,
+  FontFamily,
+  Spacing,
+  theme,
+} from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
 import { breakAt, textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
+import { webCursor } from '@/utils/web-cursor';
+import { fadeOf, useTimeLeft } from '@/notes/use-time-left';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
 import { applyEdit } from './apply-edit';
@@ -177,6 +187,8 @@ export function Notepad({
   // Both snapshots are change signals; the store keeps the one ordering rule.
   const items = useYSnapshot<CanvasItems>(store.itemsMapFor(leafId));
   const list = useYSnapshot<string[]>(store.chunkListFor(leafId));
+  // In a temporal leaf: what each section has left.
+  const times = useTimeLeft(store, leafId, items);
   // Photos that follow each other are one row, which goes by its first one.
   const { chunks, starts, photosOf, rowOf } = useMemo(
     () => {
@@ -750,6 +762,14 @@ export function Notepad({
           // kept, so that the first thing typed doesn't push it all up.
           const next = shown[index + 1];
           const bare = !ended && (!next || starts.has(next.id));
+          const time = times?.get(item.id);
+          const first = index === 0 || starts.has(item.id);
+          const fade = fadeOf(time);
+          // A section with nothing in it is never cleared: no days to say.
+          let foot = index + 1;
+          while (shown[foot] && !starts.has(shown[foot].id)) foot += 1;
+          const timed =
+            time && first && !shown.slice(index, foot).every(isBlank);
           return (
             <View
               key={key}
@@ -758,6 +778,7 @@ export function Notepad({
                 else rows.current.delete(item.id);
               }}
               // Its own stacking layer, so the highlight can sit behind the text.
+              // What fades is what is in it: never its buttons.
               style={styles.chunk}
               onLayout={(e) => {
                 tops.current.set(item.id, e.nativeEvent.layout.y);
@@ -778,10 +799,33 @@ export function Notepad({
                     focusable={false}
                     style={styles.aboveLine}
                   />
-                  <View testID="section-line" style={styles.divider} />
+                  <View
+                    testID="section-line"
+                    style={[styles.divider, { opacity: fade }]}
+                  />
                 </>
               ) : (
                 index > 0 && <View style={styles.gap} />
+              )}
+              {timed && (
+                <View
+                  accessibilityLabel={`${time.days} ${time.days === 1 ? 'day' : 'days'} left`}
+                  style={[
+                    styles.timer,
+                    { backgroundColor: theme.background },
+                    index === 0 && styles.timerAtTop,
+                    // Something to read, not to press: the presses for the
+                    // row behind it stop here.
+                    webCursor('default'),
+                  ]}
+                >
+                  <View style={[styles.timerFaded, { opacity: fade }]}>
+                    <TimerIcon size={20} color={AccentColor} />
+                    <ThemedText style={styles.timerDays}>
+                      {time.days}
+                    </ThemedText>
+                  </View>
+                </View>
               )}
               {lit.includes(item.id) && (
                 <View
@@ -816,58 +860,60 @@ export function Notepad({
                   ]}
                 />
               )}
-              {isTextItem(item) ? (
-                <TextChunk
-                  item={item}
-                  selected={item.id === selectedId}
-                  style={textStyle}
-                  size={size}
-                  placeholder={
-                    item === shown.at(-1) ? 'Start typing…' : undefined
-                  }
-                  // Web opens an empty leaf with the caret ready. On Android the
-                  // same prop throws the keyboard up before you have asked for it.
-                  autoFocus={Platform.OS === 'web' && !last}
-                  placeholderColor={theme.textSecondary}
-                  register={(field) => {
-                    if (item === empty) tailField.current = field;
-                    else if (field) fields.current.set(item.id, field);
-                    else fields.current.delete(item.id);
-                  }}
-                  // This field's key as it was drawn: it may be another's by now.
-                  onChange={(next) => onFieldChange(key, next)}
-                  onKeyPress={(e) =>
-                    onKeyPress(item === empty ? null : item.id, e)
-                  }
-                  onCaret={(caret) => carets.current.set(item.id, caret)}
-                  onFocus={() => {
-                    pasteAfter.current =
-                      item !== empty ? item.id : last ? endOf(last.id) : null;
-                    onEnter(pasteAfter.current);
-                  }}
-                  onBlur={() => {
-                    pasteAfter.current = undefined;
-                    dropDraft(item.id);
-                  }}
-                />
-              ) : (
-                <PhotoGallery
-                  photos={photosOf.get(item.id) ?? [item]}
-                  selectedId={selectedId}
-                  onCanvas={photosOnCanvas}
-                  onPress={(id) => {
-                    selectBlock(id);
-                    const pressed = items[id];
-                    if (pressed && isFileItem(pressed)) openOrSay(pressed);
-                    else onShowPhoto(id);
-                  }}
-                  onHold={onCopyPhoto}
-                  register={(id, view) => {
-                    if (view) photoViews.current.set(id, view);
-                    else photoViews.current.delete(id);
-                  }}
-                />
-              )}
+              <View style={{ opacity: fade }}>
+                {isTextItem(item) ? (
+                  <TextChunk
+                    item={item}
+                    selected={item.id === selectedId}
+                    style={textStyle}
+                    size={size}
+                    placeholder={
+                      item === shown.at(-1) ? 'Start typing…' : undefined
+                    }
+                    // Web opens an empty leaf with the caret ready. On Android the
+                    // same prop throws the keyboard up before you have asked for it.
+                    autoFocus={Platform.OS === 'web' && !last}
+                    placeholderColor={theme.textSecondary}
+                    register={(field) => {
+                      if (item === empty) tailField.current = field;
+                      else if (field) fields.current.set(item.id, field);
+                      else fields.current.delete(item.id);
+                    }}
+                    // This field's key as it was drawn: it may be another's by now.
+                    onChange={(next) => onFieldChange(key, next)}
+                    onKeyPress={(e) =>
+                      onKeyPress(item === empty ? null : item.id, e)
+                    }
+                    onCaret={(caret) => carets.current.set(item.id, caret)}
+                    onFocus={() => {
+                      pasteAfter.current =
+                        item !== empty ? item.id : last ? endOf(last.id) : null;
+                      onEnter(pasteAfter.current);
+                    }}
+                    onBlur={() => {
+                      pasteAfter.current = undefined;
+                      dropDraft(item.id);
+                    }}
+                  />
+                ) : (
+                  <PhotoGallery
+                    photos={photosOf.get(item.id) ?? [item]}
+                    selectedId={selectedId}
+                    onCanvas={photosOnCanvas}
+                    onPress={(id) => {
+                      selectBlock(id);
+                      const pressed = items[id];
+                      if (pressed && isFileItem(pressed)) openOrSay(pressed);
+                      else onShowPhoto(id);
+                    }}
+                    onHold={onCopyPhoto}
+                    register={(id, view) => {
+                      if (view) photoViews.current.set(id, view);
+                      else photoViews.current.delete(id);
+                    }}
+                  />
+                )}
+              </View>
               {bare && <View style={styles.bare} />}
               {ended && (
                 <SectionTools
@@ -1065,6 +1111,29 @@ const styles = StyleSheet.create({
   },
   chunk: {
     zIndex: 0,
+  },
+  // At the end of its section's line, which stops for it; the first section
+  // has no line, and it is over its first words.
+  timer: {
+    position: 'absolute',
+    right: 0,
+    top: Spacing.three + SECTION_LINE / 2 - 12,
+    height: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    paddingLeft: Spacing.two,
+  },
+  timerFaded: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+  },
+  timerDays: {
+    color: AccentColor,
+  },
+  timerAtTop: {
+    top: -26,
   },
   // Over what it covers, as photos and cards would hide it otherwise.
   all: {

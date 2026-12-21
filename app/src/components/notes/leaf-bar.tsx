@@ -2,7 +2,7 @@
  * As in canvas-view: the gestures' callbacks read a ref (where the button is,
  * for its menu). They run on events, not in render, which the rule can't see.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useMemo, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -47,11 +47,14 @@ const PAGES = [
 
 /**
  * The rail on the far left: at its head, over a line, the search (where
- * `onSearch` is given: a wide screen has it in the bar at the foot); then an icon per leaf (the open one in the accent color, with a bar
- * at the rail's edge). At its foot, under a line and always
+ * `onSearch` is given: a wide screen has it in the bar at the foot); then an
+ * icon per leaf (the open one in the accent color, with a bar at the rail's
+ * edge), the pinned ones first and a line under
+ * them. At its foot, under a line and always
  * there: + to add a leaf via the icon picker, the archive and the settings.
  * A press on the open leaf, or a right-click (a long press on Android) on any,
- * opens its menu. With a mouse, drag one up or down to reorder.
+ * opens its menu. With a mouse, drag one up or down to reorder: a pinned one
+ * among the pinned, another among the others.
  */
 export function LeafBar({
   leaves,
@@ -96,7 +99,12 @@ export function LeafBar({
   const targetIndex = useCallback(
     (id: string, dy: number) => {
       const from = leaves.findIndex((leaf) => leaf.id === id);
-      return clamp(from + Math.round(dy / STEP), 0, leaves.length - 1);
+      const own = (leaf: LeafMeta) => leaf.pinned === leaves[from].pinned;
+      return clamp(
+        from + Math.round(dy / STEP),
+        leaves.findIndex(own),
+        leaves.findLastIndex(own)
+      );
     },
     [leaves]
   );
@@ -167,20 +175,24 @@ export function LeafBar({
         style={styles.leaves}
       >
         {leaves.map((leaf, index) => (
-          <LeafButton
-            key={leaf.id}
-            leaf={leaf}
-            label={`Leaf ${index + 1} of ${leaves.length}, ${iconLabel(leaf.icon)}`}
-            active={leaf.id === activeId}
-            dragging={leaf.id === drag?.id}
-            offset={offsetAt(index)}
-            onSelect={onSelect}
-            menu={leaf.id === menuId}
-            onMenu={onMenu}
-            onDrag={onDrag}
-            onDrop={onDrop}
-            onCancel={onCancel}
-          />
+          <Fragment key={leaf.id}>
+            {index > 0 && leaves[index - 1].pinned && !leaf.pinned && (
+              <View style={[styles.line, { backgroundColor: theme.border }]} />
+            )}
+            <LeafButton
+              leaf={leaf}
+              label={`Leaf ${index + 1} of ${leaves.length}, ${iconLabel(leaf.icon)}`}
+              active={leaf.id === activeId}
+              dragging={leaf.id === drag?.id}
+              offset={offsetAt(index)}
+              onSelect={onSelect}
+              menu={leaf.id === menuId}
+              onMenu={onMenu}
+              onDrag={onDrag}
+              onDrop={onDrop}
+              onCancel={onCancel}
+            />
+          </Fragment>
         ))}
       </ScrollView>
       <View
@@ -352,6 +364,10 @@ const styles = StyleSheet.create({
     gap: GAP,
     // Clear of the lines under the head and over the foot.
     paddingVertical: GAP,
+  },
+  line: {
+    alignSelf: 'stretch',
+    height: 1,
   },
   button: {
     width: BUTTON,

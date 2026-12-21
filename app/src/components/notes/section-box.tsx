@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { AccentColor, Spacing, theme } from '@/constants/theme';
@@ -29,6 +29,7 @@ export function SectionBox({
   lit,
   lifted = false,
   over = false,
+  fade = 1,
   tx,
   ty,
   zoom,
@@ -40,6 +41,8 @@ export function SectionBox({
   lifted?: boolean;
   /** In your hand: over every other section and its cards (see RAISED). */
   over?: boolean;
+  /** How much of it is left to see: a temporal leaf's, as its days go. */
+  fade?: number;
   tx: SharedValue<number>;
   ty: SharedValue<number>;
   zoom: SharedValue<number>;
@@ -56,21 +59,31 @@ export function SectionBox({
     <Animated.View
       testID="section-box"
       style={[
-        styles.box,
-        lit && styles.lit,
+        styles.place,
         lifted && styles.lifted,
         over && styles.over,
         animated,
       ]}
-    />
+    >
+      <View style={[styles.box, lit && styles.lit, { opacity: fade }]} />
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  box: {
+  // The page's own color under it: a faded card is fainter, not one the
+  // canvas's dots are seen through.
+  place: {
     position: 'absolute',
     left: 0,
     top: 0,
+    borderBottomLeftRadius: CARD_ROUND,
+    borderBottomRightRadius: CARD_ROUND,
+    backgroundColor: theme.background,
+    pointerEvents: 'none',
+  },
+  box: {
+    ...StyleSheet.absoluteFill,
     // Square at the top, where its bar is joined to it (see CardBar).
     borderBottomLeftRadius: CARD_ROUND,
     borderBottomRightRadius: CARD_ROUND,
@@ -78,7 +91,6 @@ const styles = StyleSheet.create({
     borderColor: theme.border,
     // The same as a note's, which so needs no edge of its own.
     backgroundColor: theme.backgroundElement,
-    pointerEvents: 'none',
   },
   lit: {
     borderColor: AccentColor,

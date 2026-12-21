@@ -160,6 +160,18 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     [store, snapshot]
   );
 
+  // What a temporal leaf has had long enough goes to the archive: once the
+  // server has had its chance to say what was written elsewhere, then hourly.
+  useEffect(() => {
+    const clear = () => store.clearOld();
+    const first = setTimeout(clear, 6000);
+    const hourly = setInterval(clear, 3_600_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(hourly);
+    };
+  }, [store]);
+
   // Two devices each deleting a different one of the last two leaves can
   // merge into none; seed a fresh first leaf rather than show nothing.
   useEffect(() => {
@@ -426,6 +438,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                     <LeafMenu
                       leaf={leaves[menuIndex]}
                       index={menuIndex}
+                      first={leaves.findIndex(
+                        (leaf) => leaf.pinned === leaves[menuIndex].pinned
+                      )}
+                      last={leaves.findLastIndex(
+                        (leaf) => leaf.pinned === leaves[menuIndex].pinned
+                      )}
                       count={leaves.length}
                       room={room}
                       contents={() => store.countCards(menu.id)}
@@ -433,6 +451,14 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
                       onIcon={(icon) => {
                         closeMenu();
                         store.setLeafIcon(menu.id, icon);
+                      }}
+                      onPin={(pinned) => {
+                        closeMenu();
+                        store.pinLeaf(menu.id, pinned);
+                      }}
+                      onTemporal={(temporal) => {
+                        closeMenu();
+                        store.setLeafTemporal(menu.id, temporal);
                       }}
                       onMove={(to) => {
                         store.moveLeaf(menu.id, to);

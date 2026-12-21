@@ -164,6 +164,98 @@ describe('createNotesStore', () => {
     expect(ids()).toEqual([b, a, DEFAULT_LEAF_ID]);
   });
 
+  it('keeps pinned leaves first, and each kind among its own', () => {
+    const store = createNotesStore(new Y.Doc());
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
+    const a = store.createLeaf('heart');
+    const b = store.createLeaf('cart');
+    const c = store.createLeaf('star');
+    const ids = () => store.listLeaves().map((leaf) => leaf.id);
+    store.pinLeaf(c, true);
+    store.pinLeaf(a, true);
+    expect(ids()).toEqual([c, a, DEFAULT_LEAF_ID, b]);
+    expect(store.listLeaves().map((leaf) => leaf.pinned)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // Among the pinned ones, and no further.
+    store.moveLeaf(a, 0);
+    expect(ids()).toEqual([a, c, DEFAULT_LEAF_ID, b]);
+    store.moveLeaf(a, 3);
+    expect(ids()).toEqual([c, a, DEFAULT_LEAF_ID, b]);
+    // And the others under them.
+    store.moveLeaf(b, 0);
+    expect(ids()).toEqual([c, a, b, DEFAULT_LEAF_ID]);
+    store.moveLeaf(b, 3);
+    expect(ids()).toEqual([c, a, DEFAULT_LEAF_ID, b]);
+    // Let go, it is the first of the others.
+    store.pinLeaf(c, false);
+    expect(ids()).toEqual([a, c, DEFAULT_LEAF_ID, b]);
+    // Archived, it is pinned no more.
+    store.archiveLeaf(a);
+    store.restoreLeaf(a);
+    expect(store.listLeaves().some((leaf) => leaf.pinned)).toBe(false);
+  });
+
+  it('clears a temporal leaf\u2019s sections once their days are up', () => {
+    const DAY = 86_400_000;
+    const store = createNotesStore(new Y.Doc());
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
+    const L = DEFAULT_LEAF_ID;
+    const now = Date.now();
+    const a = store.insertTextChunk(L, null, 'old');
+    const b = store.splitChunk(L, a, 'old', 'new');
+    expect(store.timeLeft(L)).toBeNull();
+    expect(store.listLeaves()[0].temporal).toBe(false);
+
+    // What was there counts from when the leaf was made temporal.
+    store.setLeafTemporal(L, true, now);
+    expect(store.listLeaves()[0].temporal).toBe(true);
+    expect(store.temporalDays()).toBe(7);
+    expect(store.timeLeft(L, now)!.get(a)).toEqual({
+      days: 7,
+      left: 1,
+      gone: false,
+    });
+    const later = store.timeLeft(L, now + 5.5 * DAY)!.get(a)!;
+    expect(later.days).toBe(2);
+    expect(later.left).toBeCloseTo(1.5 / 7);
+    expect(store.clearOld(now + 6 * DAY)).toBe(0);
+
+    // Fewer days, for every device; and written in, a section is fresh.
+    store.setTemporalDays(1);
+    expect(store.timeLeft(L, now + DAY / 2)!.get(b)!.days).toBe(1);
+    store.setTemporalDays(7);
+    const realNow = Date.now;
+    Date.now = () => now + 6 * DAY;
+    store.typeChunk(L, b, 'newer');
+    Date.now = realNow;
+    const times = store.timeLeft(L, now + 8 * DAY)!;
+    expect(times.get(a)!.gone).toBe(true);
+    expect(times.get(b)).toMatchObject({ days: 5, gone: false });
+
+    expect(store.clearOld(now + 8 * DAY)).toBe(1);
+    expect(store.chunkOrder(L)).toEqual([b]);
+    const [kept] = store.listArchive();
+    expect(kept.kind).toBe('cards');
+    expect(store.clearOld(now + 8 * DAY)).toBe(0);
+
+    // Put back, it has all its days again.
+    Date.now = () => now + 8 * DAY;
+    if (kept.kind === 'cards') store.restoreCards(kept.cards.id, L);
+    Date.now = realNow;
+    expect(store.timeLeft(L, now + 9 * DAY)!.get(a)).toMatchObject({
+      days: 6,
+      gone: false,
+    });
+
+    store.setLeafTemporal(L, false);
+    expect(store.timeLeft(L)).toBeNull();
+    expect(store.clearOld(now + 99 * DAY)).toBe(0);
+  });
+
   it('deletes a leaf with its items and notepad, returning its hashes', () => {
     const store = createNotesStore(new Y.Doc());
     store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
@@ -591,6 +683,25 @@ describe('createNotesStore', () => {
       undo.undo();
       expect(rowsOf(store)).toEqual([[a]]);
       expect(textOf(store, a)).toBe('above\n\nbelow');
+    });
+
+    it('keeps a link among the notes on the canvas, a video under them', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'above\n\nbelow');
+      const { last: link, rest } = store.addLinks(L, a, 6, [
+        'https://example.com/',
+      ]);
+      const { last: video } = store.addLinks(L, link, 20, [
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      ]);
+      store.tidy(L, true);
+      const [top, mid, film, low] = cardsOf(store, [a, link, video, rest!]);
+      const reads = ({ x, y }: { x: number; y: number }) => y * 10_000 + x;
+      expect(reads(top)).toBeLessThan(reads(mid));
+      expect(reads(mid)).toBeLessThan(reads(low));
+      expect(film.y).toBeGreaterThanOrEqual(
+        Math.max(top.y + top.h, mid.y + mid.h, low.y + low.h)
+      );
     });
 
     it('turns a blank note into the link, and stacks links', () => {

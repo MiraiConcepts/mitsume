@@ -25,6 +25,8 @@ import {
   ChangeIconBody,
   MoveDownBody,
   MoveUpBody,
+  PinBody,
+  TimerBody,
   TidyAllBody,
   TidyBody,
   ExportBody,
@@ -85,6 +87,8 @@ export const ShareIcon = icon(ShareBody, C.pink);
 export const TidyIcon = icon(TidyBody, C.teal);
 export const TidyAllIcon = icon(TidyAllBody, C.purple);
 export const MoveUpIcon = icon(MoveUpBody);
+export const PinIcon = icon(PinBody, C.blue);
+export const TimerIcon = icon(TimerBody);
 export const MoveDownIcon = icon(MoveDownBody);
 export const ExportIcon = icon(ExportBody);
 export const BackIcon = icon(BackBody);
@@ -112,13 +116,6 @@ export function LeafIcon({ name, size = 24 }: { name: string; size?: number }) {
   const extra =
     inMore !== null && typeof more === 'object' ? more[inMore]?.[0] : undefined;
   const known = (name in LeafIconBodies ? name : 'book') as LeafIconName;
-  return (
-    <SvgXml
-      xml={svg(
-        extra ?? LeafIconBodies[known],
-        size,
-        leafColor(extra ? name : known)
-      )}
-    />
-  );
+  const body = extra ?? LeafIconBodies[known];
+  return <SvgXml xml={svg(body, size, leafColor(extra ? name : known))} />;
 }

@@ -73,6 +73,7 @@ const DRAG_MIN_DISTANCE = 2;
 export function CanvasItem({
   item,
   hidden,
+  fade = 1,
   raised = false,
   rect,
   settling,
@@ -97,6 +98,8 @@ export function CanvasItem({
   item: CanvasItemData;
   /** There to be measured, but not seen yet. */
   hidden: boolean;
+  /** As its section's box (see SectionBox). */
+  fade?: number;
   /** Its section is in your hand: over the others' cards (see RAISED). */
   raised?: boolean;
   rect: Rect;
@@ -189,7 +192,7 @@ export function CanvasItem({
           webCursor('default'),
           {
             zIndex: raised ? RAISED + 1 + item.z : item.z,
-            opacity: hidden ? 0 : 1,
+            opacity: hidden ? 0 : fade,
           },
           animated,
         ]}
@@ -197,6 +200,7 @@ export function CanvasItem({
       >
         {isTextItem(item) ? (
           <TextCard
+            clear={fade < 1}
             text={item.text}
             width={stretching ? rect.w : item.w}
             height={stretching ? rect.h : item.h}
@@ -258,6 +262,7 @@ const fitHeight = (least: number, textHeight: number): number =>
  * an invisible copy) so the card grows as you type.
  */
 function TextCard({
+  clear = false,
   text,
   width,
   height,
@@ -271,6 +276,8 @@ function TextCard({
   onOpen,
   onReadOn,
 }: {
+  /** No color of its own: its section's card is faded under it. */
+  clear?: boolean;
   text: string;
   width: number;
   height: number;
@@ -320,7 +327,11 @@ function TextCard({
   return (
     <ThemedView
       type="backgroundElement"
-      style={[styles.textCard, !editing && link && styles.linkCard]}
+      style={[
+        styles.textCard,
+        !editing && link && styles.linkCard,
+        clear && styles.clear,
+      ]}
     >
       {editing ? (
         <>
@@ -490,6 +501,11 @@ const styles = StyleSheet.create({
     // The container owns pointer events — keeps the web <img> from starting
     // a native HTML5 drag mid-gesture.
     pointerEvents: 'none',
+  },
+  // Faded with its section's card, whose color is its own: a second coat
+  // of it would be seen as a box around the words.
+  clear: {
+    backgroundColor: 'transparent',
   },
   textCard: {
     width: '100%',

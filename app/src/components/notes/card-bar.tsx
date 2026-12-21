@@ -3,7 +3,9 @@ import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { AccentColor, OnAccentColor } from '@/constants/theme';
+import { TimerIcon } from '@/components/icons';
+import { ThemedText } from '@/components/themed-text';
+import { AccentColor, OnAccentColor, Spacing, theme } from '@/constants/theme';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CARD_ROUND } from './section-box';
@@ -36,6 +38,8 @@ export function CardBar({
   rect,
   own = false,
   under = false,
+  days,
+  fade = 1,
   tx,
   ty,
   zoom,
@@ -51,6 +55,10 @@ export function CardBar({
   own?: boolean;
   /** Another section is in your hand, and goes over this one. */
   under?: boolean;
+  /** In a temporal leaf: the days its section has left, said at its end. */
+  days?: number;
+  /** And how much of it is left to see (see SectionBox). */
+  fade?: number;
   tx: SharedValue<number>;
   ty: SharedValue<number>;
   zoom: SharedValue<number>;
@@ -102,6 +110,16 @@ export function CardBar({
   const grip = useAnimatedStyle(() => ({
     opacity: tall * zoom.value < 8 ? 0 : 1,
   }));
+  // As large as the bar looks, as the days are.
+  const grips = useAnimatedStyle(() => ({
+    transform: [{ scale: zoom.value }],
+  }));
+  // The days need more room than the grip, and are as large as the bar looks.
+  const timer = useAnimatedStyle(() => ({
+    opacity: tall * zoom.value < 16 ? 0 : 1,
+    right: Spacing.two * zoom.value,
+    transform: [{ scale: zoom.value }],
+  }));
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View
@@ -113,10 +131,21 @@ export function CardBar({
         style={[styles.hold, under && styles.under, webCursor('move'), placed]}
         collapsable={false}
       >
-        <Animated.View style={[styles.bar, drawn]}>
-          <View style={styles.grips}>
-            <Animated.View style={[styles.grip, grip]} />
-            <Animated.View style={[styles.grip, grip]} />
+        <Animated.View style={[styles.back, drawn]}>
+          <View style={[styles.bar, { opacity: fade }]}>
+            {days !== undefined && (
+              <Animated.View
+                accessibilityLabel={`${days} ${days === 1 ? 'day' : 'days'} left`}
+                style={[styles.timer, timer]}
+              >
+                <TimerIcon size={14} color={OnAccentColor} />
+                <ThemedText style={styles.days}>{days}</ThemedText>
+              </Animated.View>
+            )}
+            <Animated.View style={[styles.grips, grips]}>
+              <Animated.View style={[styles.grip, grip]} />
+              <Animated.View style={[styles.grip, grip]} />
+            </Animated.View>
           </View>
         </Animated.View>
       </Animated.View>
@@ -138,13 +167,33 @@ const styles = StyleSheet.create({
     zIndex: 0,
   },
   // Joined to the card under it: no edge and no round corners there.
-  bar: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  // The page's own color under it, as under its card (see SectionBox).
+  back: {
     borderTopLeftRadius: CARD_ROUND,
     borderTopRightRadius: CARD_ROUND,
-    backgroundColor: AccentColor,
+    backgroundColor: theme.background,
     overflow: 'hidden',
+  },
+  bar: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AccentColor,
+  },
+  timer: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    transformOrigin: 'right center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  days: {
+    fontSize: 12,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: OnAccentColor,
   },
   grips: {
     alignItems: 'center',

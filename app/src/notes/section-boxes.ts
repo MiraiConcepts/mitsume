@@ -139,7 +139,7 @@ export const makeRoom = (
   return next;
 };
 
-/** A card to lay out; `words` for a note, rather than a photo or the like. */
+/** A card to lay out; `words` for a note or a link, not a photo or the like. */
 export type Sized = Size & { words: boolean };
 
 /** More columns than this are never needed to come out square. */
