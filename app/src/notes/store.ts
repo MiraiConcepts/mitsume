@@ -433,7 +433,8 @@ export function createNotesStore(doc: Y.Doc) {
   const withRoom = (
     leafId: string,
     change: (tidy: boolean) => void,
-    byHand = false
+    byHand = false,
+    moved = false
   ) => {
     const before = boxesOf(leafId).map((box) => ({
       ...box,
@@ -464,7 +465,12 @@ export function createNotesStore(doc: Y.Doc) {
       const next = makeRoom(
         now.map(({ rect }) => rect),
         now.findIndex((box) => box.ids[0] === ids[0]),
-        was?.rect ?? null
+        // One that grew shoves what was beside it on, the way it grew. One
+        // set down somewhere else is no nearer what it left: the others go
+        // the shortest way out from under it.
+        moved ? null : (was?.rect ?? null),
+        undefined,
+        true
       );
       now.forEach((box, i) =>
         shift(leafId, box.ids, next[i].x - box.rect.x, next[i].y - box.rect.y)
@@ -1034,7 +1040,7 @@ export function createNotesStore(doc: Y.Doc) {
   const moveSection = (leafId: string, id: string, dx: number, dy: number) =>
     transactUI(() => {
       const own = sections(leafId).find((ids) => ids.includes(id));
-      if (own) withRoom(leafId, () => shift(leafId, own, dx, dy), true);
+      if (own) withRoom(leafId, () => shift(leafId, own, dx, dy), true, true);
     });
 
   /**

@@ -1,8 +1,16 @@
 import { GRID, overlaps } from './canvas-math';
-import { arrangeSections, boxAround, isTidy, makeRoom } from './section-boxes';
+import {
+  arrangeSections,
+  boxAround,
+  isTidy,
+  makeRoom,
+  placeBox,
+} from './section-boxes';
 
 /** Between two sections. */
-const GAP = (3 * GRID) / 2;
+/** Beside it, and over or under it. */
+const GAP = GRID;
+const GAP_DOWN = (3 * GRID) / 2;
 
 const box = (x: number, y: number, w = 320, h = 320) => ({ x, y, w, h });
 
@@ -27,6 +35,38 @@ describe('makeRoom', () => {
     expect(next[0]).toEqual(boxes[0]);
     expect(isTidy(next)).toBe(true);
     expect(overlaps(next[0], next[1])).toBe(false);
+  });
+});
+
+describe('makeRoom, apart', () => {
+  it('moves off a box that one was set down right against', () => {
+    const [set, beside] = makeRoom(
+      [box(320, 0), box(0, 0)],
+      0,
+      box(2000, 2000),
+      undefined,
+      true
+    );
+    expect(set).toEqual(box(320, 0));
+    expect(beside).toEqual(box(-GAP, 0));
+  });
+
+  it('lets one be set down right over another: that one goes down', () => {
+    // Just over it, nearer than boxes are kept, and not quite in line.
+    const [set, under] = makeRoom(
+      [box(32, -352), box(0, 0)],
+      0,
+      null,
+      undefined,
+      true
+    );
+    expect(set).toEqual(box(32, -352));
+    expect(under).toEqual(box(0, -32 + GAP_DOWN));
+  });
+
+  it('leaves one that is as far off as boxes are kept', () => {
+    const boxes = [box(320 + GAP, 0), box(0, 0)];
+    expect(makeRoom(boxes, 0, null, undefined, true)).toEqual(boxes);
   });
 });
 
@@ -59,7 +99,54 @@ describe('arrangeSections', () => {
       const down = boxes.filter(({ x }) => x === column);
       down
         .slice(1)
-        .forEach(({ y }, i) => expect(y - (down[i].y + down[i].h)).toBe(GAP));
+        .forEach(({ y }, i) =>
+          expect(y - (down[i].y + down[i].h)).toBe(GAP_DOWN)
+        );
     }
+  });
+});
+
+describe('arrangeSections, wide ones', () => {
+  it('puts two wide sections side by side, one gap apart', () => {
+    const sections = [272, 416].map((h, i) => ({
+      cards: [{ id: `note-${i}`, x: 0, y: 0, w: 560, h, words: true }],
+      keep: false,
+    }));
+    const places = arrangeSections(sections);
+    const [first, second] = sections.map(
+      ({ cards: [card] }) => boxAround([{ ...card, ...places.get(card.id)! }])!
+    );
+    expect(second.y).toBe(first.y);
+    expect(second.x - (first.x + first.w)).toBe(GAP);
+  });
+});
+
+describe('boxAround', () => {
+  it('is the same size wherever its cards are, between whole places too', () => {
+    const card = { x: 0, y: 0, w: 560, h: 208 };
+    const still = boxAround([card])!;
+    for (const by of [0.1, 0.3, 17.7, 123.456, -98.7654321]) {
+      const moved = boxAround([{ ...card, x: card.x + by, y: card.y + by }])!;
+      expect([moved.w, moved.h]).toEqual([still.w, still.h]);
+    }
+  });
+});
+
+describe('placeBox', () => {
+  it('puts a second wide section beside the first, not under it', () => {
+    const first = { x: 0, y: 0, w: 624, h: 272 };
+    const next = placeBox({ w: 624, h: 416 }, [first]);
+    expect(next.y).toBe(0);
+    expect(next.x).toBeGreaterThanOrEqual(first.w);
+  });
+
+  it('starts a row under them once the block is wide enough', () => {
+    const row = [
+      { x: 0, y: 0, w: 624, h: 272 },
+      { x: 672, y: 0, w: 624, h: 416 },
+    ];
+    const next = placeBox({ w: 624, h: 272 }, row);
+    expect(next.x).toBe(0);
+    expect(next.y).toBeGreaterThanOrEqual(272);
   });
 });

@@ -55,7 +55,7 @@ import { CanvasItem } from './canvas-item';
 import { GhostRect } from './ghost-rect';
 import { HighlightRing } from './highlight-ring';
 import { SectionBox } from './section-box';
-import { CardClip } from './card-clip';
+import { BAR, CardBar } from './card-bar';
 import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
@@ -88,10 +88,14 @@ const WHEEL_UNIT: Record<number, number> = { 0: 1, 1: 16 };
 const ZOOM_STEP = 1.25;
 /** How wide, in screen px, the camera makes a video that starts playing. */
 const VIDEO_WIDTH = 720;
-/** Frames in a row with no card resized, for the canvas to be as it stays. */
-const CALM_FRAMES = 3;
+/**
+ * Frames in a row with no card resized, for the canvas to be as it stays.
+ * Cards say how tall they are in more than one burst, a few frames apart on a
+ * busy device: shown between two, the canvas was seen to fit itself again.
+ */
+const CALM_FRAMES = 8;
 /** It is shown after this many whatever happens. */
-const MOST_FRAMES = 20;
+const MOST_FRAMES = 40;
 /**
  * Under this much zoom, in percent, cards are too small to do anything with:
  * a press goes to the section it is in.
@@ -103,11 +107,6 @@ const HIGHLIGHT_MS = 1600;
 const PAN_MIN_DISTANCE = 4;
 /** A press no longer than this is a press, not a hold. */
 const HOLD_MS = 350;
-/**
- * A clip is this far from its card's left end, on the screen. It stays put
- * when its card is selected, over the corner of the selection there.
- */
-const CLIP_INSET = 2;
 const nothing = () => {};
 /** Release → snapped-grid ease. */
 const SETTLE = { duration: 120, easing: easeOut };
@@ -249,6 +248,18 @@ type SectionDrag = {
 };
 /** How long a section takes to be set down. */
 const SET_DOWN_MS = 160;
+/** How long the others take to get out of its way, once it is. */
+const MAKE_WAY_MS = 220;
+/**
+ * Cards on their way to where they were shoved: how far back each still is,
+ * of which `left` (from 1 to 0) is still to go.
+ */
+type Shove = {
+  by: Record<string, { dx: number; dy: number }>;
+  left: number;
+  /** The section they make way for: it stays over them until they have. */
+  over: { id: string; ids: readonly string[] } | null;
+};
 
 /** Mid-gesture rect: follows the pointer EXACTLY (grid applies on release). */
 function freeRect(item: CanvasItemData, g: Interaction | null): Rect {
@@ -409,8 +420,17 @@ function Canvas({
   );
   const { tx, ty, zoom, zoomPercent, api } = useCamera(canvasId, opening);
   const far = sections.length > 1 && zoomPercent < FAR;
+  // A pan, by whatever means, stops with some of the cards still in sight.
+  useEffect(() => {
+    const all = boundsOf(frames);
+    // Each has its bar on top of it.
+    api.setReach(all && { ...all, y: all.y - BAR, h: all.h + BAR }, viewport);
+  }, [api, frames, viewport]);
   // A section being dragged, by its first chunk.
   const [dragging, setDraggingState] = useState<SectionDrag | null>(null);
+  // Sections making way for one just set down: they glide, they don't jump.
+  const [shove, setShove] = useState<Shove | null>(null);
+  const shoving = useRef(0);
 
   // The one in-flight settle animation (single interacting item at a time).
   const settle = {
@@ -621,9 +641,36 @@ function Canvas({
             requestAnimationFrame(step);
             return;
           }
+          const placed = () =>
+            store.itemsMapFor(canvasId).toJSON() as Record<
+              string,
+              { x: number; y: number }
+            >;
+          const before = placed();
           if (to.dx || to.dy)
             store.moveSection(canvasId, drag.id, to.dx, to.dy);
           setDragging(null);
+          // Whatever else that moved starts from where it was.
+          const own = live.current.sections.find(({ id }) => id === drag.id);
+          const by: Shove['by'] = {};
+          for (const [id, now] of Object.entries(placed())) {
+            const was = before[id];
+            if (!was || own?.ids.includes(id)) continue;
+            if (Math.abs(was.x - now.x) >= 1 || Math.abs(was.y - now.y) >= 1)
+              by[id] = { dx: was.x - now.x, dy: was.y - now.y };
+          }
+          if (Object.keys(by).length === 0) return;
+          const run = (shoving.current += 1);
+          const from = Date.now();
+          const over = own ? { id: own.id, ids: own.ids } : null;
+          setShove({ by, left: 1, over });
+          const glide = () => {
+            if (shoving.current !== run) return;
+            const t = Math.min(1, (Date.now() - from) / MAKE_WAY_MS);
+            setShove(t < 1 ? { by, left: (1 - t) ** 3, over } : null);
+            if (t < 1) requestAnimationFrame(glide);
+          };
+          requestAnimationFrame(glide);
         };
         requestAnimationFrame(step);
       },
@@ -693,7 +740,7 @@ function Canvas({
       });
     };
     // A drag is the canvas's own, wherever it starts: a section moves by its
-    // clip alone (see CardClip).
+    // bar alone (see CardBar).
     const pan = Gesture.Pan()
       .minDistance(PAN_MIN_DISTANCE)
       .runOnJS(true)
@@ -707,8 +754,10 @@ function Canvas({
         if (live.current.dragging) handlers.moveSectionBy(e.changeX, e.changeY);
         else api.panBy(e.changeX, e.changeY);
       })
-      // Every release resolves a content-aware landing: if an image sits near
-      // where the momentum would rest, the camera springs it into view.
+      // Let go while moving, it glides on and slows to a stop, by mouse as
+      // by finger, never past where a pan would stop. Every release resolves
+      // a content-aware landing: if a card sits near where the momentum
+      // would rest, the camera springs it into view.
       .onEnd((e) => {
         if (live.current.dragging) return handlers.endSection();
         api.fling(e.velocityX, e.velocityY, (natural) =>
@@ -995,8 +1044,11 @@ function Canvas({
   const placeOf = (item: CanvasItemData): Rect => {
     if (item.id === selectedId) return freeRect(item, interaction);
     const { x, y, w, h } = item;
-    return dragging && dragged?.ids.includes(item.id)
-      ? { x: x + dragging.dx, y: y + dragging.dy, w, h }
+    if (dragging && dragged?.ids.includes(item.id))
+      return { x: x + dragging.dx, y: y + dragging.dy, w, h };
+    const back = shove?.by[item.id];
+    return back
+      ? { x: x + back.dx * shove.left, y: y + back.dy * shove.left, w, h }
       : { x, y, w, h };
   };
   const amongOthers =
@@ -1051,6 +1103,7 @@ function Canvas({
               rect={rect}
               lit={id === pressed?.id || id === dragging?.id}
               lifted={id === dragging?.id && !dragging.to}
+              over={id === (dragging ?? shove?.over)?.id}
               tx={tx}
               ty={ty}
               zoom={zoom}
@@ -1061,6 +1114,7 @@ function Canvas({
             key={item.id}
             item={item}
             hidden={!settled}
+            raised={(dragged ?? shove?.over)?.ids.includes(item.id) ?? false}
             rect={placeOf(item)}
             settling={item.id === settlingId}
             settle={settle}
@@ -1068,7 +1122,7 @@ function Canvas({
             ty={ty}
             zoom={zoom}
             // Pressed, it is selected; dragged, the canvas goes with it. Only
-            // its clip moves it.
+            // its bar moves it.
             onBegin={handlers.begin}
             onMoveBy={panBy}
             onEnd={nothing}
@@ -1119,12 +1173,15 @@ function Canvas({
         )}
         {settled &&
           boxes.map(({ id, rect }) => (
-            <CardClip
+            <CardBar
               key={id}
               id={id}
               rect={rect}
-              inset={CLIP_INSET}
-              held={id === dragging?.id && !dragging.to}
+              // Another one in your hand goes over it.
+              under={
+                (dragging ?? shove?.over) != null &&
+                id !== (dragging ?? shove?.over)?.id
+              }
               tx={tx}
               ty={ty}
               zoom={zoom}
@@ -1134,14 +1191,12 @@ function Canvas({
               onCancel={handlers.cancelSection}
             />
           ))}
-        {/* One of several in its section: it has a clip of its own. */}
+        {/* One of several in its section: it has a bar of its own. */}
         {settled && selectedItem && chromeRect && !editingId && amongOthers && (
-          <CardClip
+          <CardBar
             id={selectedItem.id}
             rect={chromeRect}
             own
-            inset={CLIP_INSET + 28}
-            held={interaction?.kind === 'move'}
             tx={tx}
             ty={ty}
             zoom={zoom}
@@ -1161,15 +1216,6 @@ function Canvas({
             tx={tx}
             ty={ty}
             zoom={zoom}
-            onBegin={handlers.beginSelected}
-            onResizeBy={handlers.resizeBy}
-            // Only a note can: its words go over more lines, or fewer.
-            onStretchBy={
-              isTextItem(selectedItem) ? handlers.stretchBy : undefined
-            }
-            onFit={handlers.fitSelected}
-            onEnd={handlers.end}
-            onCancel={handlers.cancel}
             action={
               selectedItem && !isTextItem(selectedItem) && selectedItem.hidden
                 ? {

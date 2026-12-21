@@ -22,7 +22,7 @@ import {
   Spacing,
   theme,
 } from '@/constants/theme';
-import { tallest, textCardSize } from '@/notes/canvas-math';
+import { GRID, tallest, textCardSize } from '@/notes/canvas-math';
 import {
   CARD_FONT,
   CARD_LINE,
@@ -37,6 +37,7 @@ import { useBlobUrl } from '@/notes/use-blob-url';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CardMarkdown } from './card-markdown';
+import { RAISED } from './section-box';
 import { CARD_END, CardEnd } from './card-end';
 import { applyEdit } from './apply-edit';
 import { caretOf, setCaret } from './field-caret';
@@ -72,6 +73,7 @@ const DRAG_MIN_DISTANCE = 2;
 export function CanvasItem({
   item,
   hidden,
+  raised = false,
   rect,
   settling,
   settle,
@@ -95,6 +97,8 @@ export function CanvasItem({
   item: CanvasItemData;
   /** There to be measured, but not seen yet. */
   hidden: boolean;
+  /** Its section is in your hand: over the others' cards (see RAISED). */
+  raised?: boolean;
   rect: Rect;
   settling: boolean;
   settle: SettleRect;
@@ -181,9 +185,12 @@ export function CanvasItem({
         {...cardMark(item.id)}
         style={[
           styles.item,
-          // Nothing happens to it by a drag: only its clip moves it.
+          // Nothing happens to it by a drag: only its bar moves it.
           webCursor('default'),
-          { zIndex: item.z, opacity: hidden ? 0 : 1 },
+          {
+            zIndex: raised ? RAISED + 1 + item.z : item.z,
+            opacity: hidden ? 0 : 1,
+          },
           animated,
         ]}
         collapsable={false}
@@ -301,9 +308,12 @@ function TextCard({
     // Those go by their width alone, unless you write in them.
     if (link && !editing) return;
     // All of it while you write in it, as you can't scroll there.
-    const size = editing
+    const { w, h } = editing
       ? { w: width, h: needed }
       : textCardSize(width, needed, sized);
+    // As tall as its words need, made up to the next square: a note's foot
+    // is on the grid as its other three sides are.
+    const size = { w, h: Math.ceil(h / GRID) * GRID };
     if (size.w !== width) onFit(size.h, size.w);
     else if (size.h !== height) onFit(size.h);
   }, [onFit, laid, needed, width, height, sized, editing, link]);

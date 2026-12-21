@@ -244,41 +244,52 @@ export const CENTER_SLOT: Rect = {
  * Where something of `size` goes next to the things it belongs with: the
  * place, to the right of or below one of them, that keeps them together in
  * the squarest block, filled row by row. It covers none of `taken`, and stays
- * `gap` clear of them. Nothing sticks out above or to the left, so a block
- * grows from its top left corner. With nothing there yet, the middle.
+ * `gap` clear of them (one number, or one each way). Nothing sticks out above or to the left, so a block
+ * grows from its top left corner. With nothing there yet, the middle. With
+ * `wide` over 1 the block it keeps is not square but that many times as wide
+ * as tall: things go side by side sooner than under each other.
  */
 export const placeBlock = (
   { w, h }: Size,
   group: readonly Rect[],
   taken: readonly Rect[] = group,
-  gap: number = GRID
+  gap: number | Point = GRID,
+  wide = 1
 ): Rect => {
+  const clearance = typeof gap === 'number' ? { x: gap, y: gap } : gap;
   const frame = boundsOf(group) ?? boundsOf(taken);
   if (!frame) return { x: CENTER_SLOT.x, y: CENTER_SLOT.y, w, h };
-  const after = (from: number, ends: number[]) =>
-    [...new Set([from, ...ends.map((end) => Math.ceil(end) + gap)])]
+  const after = (from: number, ends: number[], by: number) =>
+    [...new Set([from, ...ends.map((end) => Math.ceil(end) + by)])]
       .filter((v) => v >= from)
       .sort((a, b) => a - b);
   const xs = after(
     frame.x,
-    taken.map((rect) => rect.x + rect.w)
+    taken.map((rect) => rect.x + rect.w),
+    clearance.x
   );
   const ys = after(
     frame.y,
-    taken.map((rect) => rect.y + rect.h)
+    taken.map((rect) => rect.y + rect.h),
+    clearance.y
   );
   let best: Rect | null = null;
   let least = Infinity;
   for (const y of ys)
     for (const x of xs) {
       // Placed further along or down, it would only stick out more.
-      const side = Math.max(frame.w, frame.h, x + w - frame.x, y + h - frame.y);
+      const side = Math.max(
+        frame.w / wide,
+        frame.h,
+        (x + w - frame.x) / wide,
+        y + h - frame.y
+      );
       if (side >= least) continue;
       const clear = {
-        x: x - gap,
-        y: y - gap,
-        w: w + 2 * gap,
-        h: h + 2 * gap,
+        x: x - clearance.x,
+        y: y - clearance.y,
+        w: w + 2 * clearance.x,
+        h: h + 2 * clearance.y,
       };
       if (taken.some((rect) => overlaps(clear, rect))) continue;
       least = side;

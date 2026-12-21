@@ -1,0 +1,159 @@
+import { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+
+import { AccentColor, OnAccentColor } from '@/constants/theme';
+import { webCursor } from '@/utils/web-cursor';
+
+import { CARD_ROUND } from './section-box';
+
+import type { Rect } from '@/notes/canvas-math';
+import type { SharedValue } from 'react-native-reanimated';
+
+/**
+ * How tall the bar is, in the canvas's own measure: a section's fits in the
+ * room between sections, one card's in the room between cards.
+ */
+export const BAR = 32;
+const OWN_BAR = 16;
+/** Room over it, and a little under, to take hold of. */
+const OVER = 10;
+const UNDER = 2;
+/** Its grip, in the middle. */
+const GRIP = 24;
+
+/**
+ * The bar along the top of a card, joined to it: what you take hold of to
+ * move it. Nothing else on a card moves it, so pressing its words or dragging
+ * across them is never a move by mistake. As large as its card looks at every
+ * zoom, in the accent color, and the same whether pointed at or held: it
+ * does not stir. Under a mouse it has the cursor for moving a thing: the canvas around it has the hand that pans. In screen
+ * space, like the selection's handles (see SelectionChrome).
+ */
+export function CardBar({
+  id,
+  rect,
+  own = false,
+  under = false,
+  tx,
+  ty,
+  zoom,
+  onBegin,
+  onMoveBy,
+  onEnd,
+  onCancel,
+}: {
+  id: string;
+  /** What it is the top of, in the canvas's own measure. */
+  rect: Rect;
+  /** One card's among several in its section, not the section's. */
+  own?: boolean;
+  /** Another section is in your hand, and goes over this one. */
+  under?: boolean;
+  tx: SharedValue<number>;
+  ty: SharedValue<number>;
+  zoom: SharedValue<number>;
+  onBegin: (id: string) => void;
+  onMoveBy: (changeX: number, changeY: number) => void;
+  onEnd: () => void;
+  onCancel: () => void;
+}) {
+  const gesture = useMemo(() => {
+    // From where the pointer went down, not from where the drag was known to
+    // be one: what it moved before that would be lost, and the card left
+    // that far behind it (as in the rail: see LeafButton).
+    const from = { x: 0, y: 0 };
+    const told = { x: 0, y: 0 };
+    return Gesture.Pan()
+      .minDistance(1)
+      .runOnJS(true)
+      .onBegin((e) => {
+        from.x = e.absoluteX;
+        from.y = e.absoluteY;
+        told.x = 0;
+        told.y = 0;
+        onBegin(id);
+      })
+      .onChange((e) => {
+        const x = e.absoluteX - from.x;
+        const y = e.absoluteY - from.y;
+        onMoveBy(x - told.x, y - told.y);
+        told.x = x;
+        told.y = y;
+      })
+      .onEnd(onEnd)
+      .onFinalize(onCancel);
+  }, [id, onBegin, onMoveBy, onEnd, onCancel]);
+  const tall = own ? OWN_BAR : BAR;
+  const placed = useAnimatedStyle(() => {
+    const z = zoom.value;
+    return {
+      width: rect.w * z,
+      height: tall * z + OVER + UNDER,
+      transform: [
+        { translateX: rect.x * z + tx.value },
+        { translateY: (rect.y - tall) * z + ty.value - OVER },
+      ],
+    };
+  });
+  const drawn = useAnimatedStyle(() => ({ height: tall * zoom.value }));
+  // Too thin a bar has no room for it.
+  const grip = useAnimatedStyle(() => ({
+    opacity: tall * zoom.value < 8 ? 0 : 1,
+  }));
+  return (
+    <GestureDetector gesture={gesture}>
+      <Animated.View
+        testID={own ? 'own-clip' : 'card-clip'}
+        accessibilityRole="button"
+        // Taken hold of, not pressed: the keys have no use for it.
+        focusable={false}
+        accessibilityLabel="Move"
+        style={[styles.hold, under && styles.under, webCursor('move'), placed]}
+        collapsable={false}
+      >
+        <Animated.View style={[styles.bar, drawn]}>
+          <View style={styles.grips}>
+            <Animated.View style={[styles.grip, grip]} />
+            <Animated.View style={[styles.grip, grip]} />
+          </View>
+        </Animated.View>
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  hold: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    paddingTop: OVER,
+    // Over the cards and the selection's handles: under only what floats
+    // over the canvas.
+    zIndex: 1_000_001,
+  },
+  under: {
+    zIndex: 0,
+  },
+  // Joined to the card under it: no edge and no round corners there.
+  bar: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: CARD_ROUND,
+    borderTopRightRadius: CARD_ROUND,
+    backgroundColor: AccentColor,
+    overflow: 'hidden',
+  },
+  grips: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  grip: {
+    width: GRIP,
+    height: 1.5,
+    borderRadius: 1,
+    backgroundColor: OnAccentColor,
+  },
+});

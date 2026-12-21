@@ -11,7 +11,7 @@ line splits a chunk and starts a section; Backspace at a chunk's start merges
 it up. The notes are one section until a break; a section's photos share one
 masonry gallery. On the canvas each section is drawn as one card around its
 own (`section-boxes.ts`); pressing it goes to it in the notes. A card moves
-by its paper clip alone (`card-clip.tsx`); a drag anywhere else moves the
+by the bar along its top alone (`card-bar.tsx`); a drag anywhere else moves the
 canvas. Moving a card never changes the notes order (a separate per-leaf root array,
 `chunks:<leafId>`).
 
@@ -107,6 +107,6 @@ helper scripts.
   derives the server from the page origin; the APK has it baked in from the
   Actions variable `MITSUME_HOST`, and off the tailnet keeps working from its
   own copy (`notes/persistence.ts`) until it can sync.
-- Rounded UI is 4px (`Spacing.one`).
+- Rounded UI is 4px (`Spacing.one`); a card on the canvas is 8 (`CARD_ROUND`).
 - Port 8080 on this Mac belongs to an unrelated dev server; mitsume's dev proxy
   is fixed at 4100 and hitome's at 4000, so both run side by side.
