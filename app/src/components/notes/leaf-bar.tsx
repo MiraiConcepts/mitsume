@@ -170,7 +170,7 @@ export function LeafBar({
         >
           <PlusIcon
             size={ICON}
-            color={adding ? AccentColor : IconColors.green}
+            color={adding ? AccentColor : IconColors.grey}
           />
         </Tap>
         {PAGES.map(({ name, label, Icon }) => (
@@ -182,7 +182,8 @@ export function LeafBar({
             style={styles.button}
           >
             {page === name && <View style={styles.open} />}
-            <Icon size={ICON} />
+            {/* One shade with the + and each other: what leaves have colours. */}
+            <Icon size={ICON} color={IconColors.grey} />
           </Tap>
         ))}
       </View>

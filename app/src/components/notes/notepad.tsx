@@ -29,7 +29,7 @@ import {
   reveal,
   windowFocused,
 } from './field-lines';
-import { LinkFrame } from './link-frame';
+import { SelectedEdge } from './selected-edge';
 import { openOrSay } from './file-card';
 import { NoteInput } from './note-input';
 import { hasEditor } from '../../../modules/mitsume-editor';
@@ -920,16 +920,13 @@ function TextChunk({
   onBlur: () => void;
 }) {
   const link = useMemo(() => soleLink(item.text), [item.text]);
-  const [focused, setFocused] = useState(false);
   const field = useRef<TextInput>(null);
   const { fontScale } = useWindowDimensions();
   // Android gives an empty last line the font's own height, less than the line
   // height. With whole lines kept for the text, the note doesn't grow, and push
   // the rest up, once something is typed there.
   const [lines, setLines] = useState(1);
-  // Without the blank lines a link can have around it: its field is one line
-  // in its card, and would show one of those. In it they go for good.
-  const text = link && !focused ? link : item.text;
+  const { text } = item;
   const toggle = (line: number) => {
     const next = toggleTask(item.text, line);
     const input = field.current;
@@ -941,72 +938,55 @@ function TextChunk({
     else onChange(next);
   };
   return (
-    <LinkFrame url={link} selected={selected}>
-      {(framed) => (
-        <View style={styles.field}>
-          <NoteInput
-            ref={(input) => {
-              field.current = input;
-              register(input);
-            }}
-            value={text}
-            onChangeText={onChange}
-            onKeyPress={onKeyPress}
-            onCaret={onCaret}
-            native={hasEditor}
-            // The address in a link's card is no Markdown.
-            plain={framed}
-            margin
-            onFocus={() => {
-              if (text !== item.text) onChange(text);
-              setFocused(true);
-              onFocus();
-            }}
-            onBlur={() => {
-              setFocused(false);
-              onBlur();
-            }}
-            multiline
-            // As TaskBoxes lays it out.
-            textBreakStrategy="simple"
-            onContentSizeChange={
-              Platform.OS === 'android'
-                ? (e) =>
-                    setLines(
-                      linesIn(
-                        e.nativeEvent.contentSize.height / fontScale,
-                        size
-                      )
-                    )
-                : undefined
-            }
-            // For Android. Its placeholder doesn't get the line height, so at the
-            // top it would sit higher than the text that replaces it. A short line
-            // fills its field, so there it looks the same either way, and not
-            // switching at the first letter is what keeps that from flickering.
-            textAlignVertical={SHORT_LINE.test(item.text) ? 'center' : 'top'}
-            placeholder={placeholder}
-            placeholderTextColor={placeholderColor}
-            autoFocus={autoFocus}
-            style={[
-              ...style,
-              { minHeight: lines * size.line * fontScale },
-              framed && [styles.address, { color: placeholderColor }],
-              framed && !focused && styles.addressAtRest,
-            ]}
+    // A link is a link here, with no card: its preview is the canvas's.
+    <View>
+      <View style={styles.field}>
+        <NoteInput
+          ref={(input) => {
+            field.current = input;
+            register(input);
+          }}
+          value={text}
+          onChangeText={onChange}
+          onKeyPress={onKeyPress}
+          onCaret={onCaret}
+          native={hasEditor}
+          margin
+          onFocus={onFocus}
+          onBlur={onBlur}
+          multiline
+          // As TaskBoxes lays it out.
+          textBreakStrategy="simple"
+          onContentSizeChange={
+            Platform.OS === 'android'
+              ? (e) =>
+                  setLines(
+                    linesIn(e.nativeEvent.contentSize.height / fontScale, size)
+                  )
+              : undefined
+          }
+          // For Android. Its placeholder doesn't get the line height, so at the
+          // top it would sit higher than the text that replaces it. A short line
+          // fills its field, so there it looks the same either way, and not
+          // switching at the first letter is what keeps that from flickering.
+          textAlignVertical={SHORT_LINE.test(item.text) ? 'center' : 'top'}
+          placeholder={placeholder}
+          placeholderTextColor={placeholderColor}
+          autoFocus={autoFocus}
+          style={[...style, { minHeight: lines * size.line * fontScale }]}
+        />
+        {!hasEditor && (
+          <TaskBoxes
+            size={size.box}
+            background={theme.background}
+            text={text}
+            style={style}
+            onToggle={toggle}
           />
-          {!framed && !hasEditor && (
-            <TaskBoxes
-              size={size.box}
-              background={theme.background}
-              text={text}
-              style={style}
-              onToggle={toggle}
-            />
-          )}
-        </View>
-      )}
-    </LinkFrame>
+        )}
+      </View>
+      {link && selected ? <SelectedEdge /> : null}
+    </View>
   );
 }
 
@@ -1053,16 +1033,6 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily,
     padding: 0,
     ...webText,
-  },
-  // A link's address inside its card: small, and one line until you edit it.
-  address: {
-    fontSize: 14,
-    lineHeight: 20,
-    minHeight: 20,
-  },
-  addressAtRest: {
-    maxHeight: 20,
-    overflow: 'hidden',
   },
   grow: {
     flexGrow: 1,
