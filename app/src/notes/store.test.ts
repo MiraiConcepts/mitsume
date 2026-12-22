@@ -280,6 +280,29 @@ describe('createNotesStore', () => {
     expect(store.clearOld(now + 99 * DAY)).toBe(0);
   });
 
+  it('gives a temporal leaf put back all its days again', () => {
+    const DAY = 86_400_000;
+    const store = createNotesStore(new Y.Doc());
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
+    const now = Date.now();
+    const leaf = store.createLeaf('star');
+    const id = store.insertTextChunk(leaf, null, 'kept');
+    store.setLeafTemporal(leaf, true, now);
+    store.archiveLeaf(leaf, now + DAY);
+    // Its time does not run out in the archive.
+    expect(store.clearOld(now + 30 * DAY)).toBe(0);
+    store.restoreLeaf(leaf, now + 30 * DAY);
+    expect(store.timeLeft(leaf, now + 30 * DAY)!.get(id)!.days).toBe(7);
+    expect(store.clearOld(now + 36 * DAY)).toBe(0);
+    expect(store.clearOld(now + 38 * DAY)).toBe(1);
+
+    // One that is not temporal does not become so.
+    const plain = store.createLeaf('heart');
+    store.archiveLeaf(plain);
+    store.restoreLeaf(plain);
+    expect(store.timeLeft(plain)).toBeNull();
+  });
+
   it('leaves what a temporal leaf cleared to the archive, not to undo', () => {
     const store = createNotesStore(new Y.Doc());
     store.ensureDefaultLeaf(DEFAULT_LEAF_ID);

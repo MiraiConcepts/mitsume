@@ -1528,9 +1528,17 @@ export function createNotesStore(doc: Y.Doc) {
     return true;
   };
 
-  /** Puts a leaf back where it was in the rail. */
-  const restoreLeaf = (leafId: string) =>
-    doc.transact(() => leaves.get(leafId)?.delete('archived'));
+  /**
+   * Puts a leaf back where it was in the rail. A temporal one has all its days
+   * again: they went on in the archive, and it would be emptied at once.
+   */
+  const restoreLeaf = (leafId: string, now: number = Date.now()) =>
+    doc.transact(() => {
+      const leaf = leaves.get(leafId);
+      if (!leaf?.get('archived')) return;
+      leaf.delete('archived');
+      if (typeof leaf.get('temporal') === 'number') leaf.set('temporal', now);
+    });
 
   /** All that is in the archive, the latest first. */
   const listArchive = (): (

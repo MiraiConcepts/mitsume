@@ -71,7 +71,7 @@ Status, 2026-12-22: all 16 fixed.
 1. **[2x, store]** Export and Copy section leave titles out. `notesText`, `store.ts:1490`.
 2. **[ok]** The archive doesn't show a section's title. `archive-screen.tsx:110`.
 3. **[2x, store]** A title is lost when its section starts with a blank note; an old title replaces the new one on restore.
-4. **[2x, store]** A temporal leaf put back is emptied again at once. `restoreLeaf`, `store.ts:1448`.
+4. **Fixed 2026-12-22, unit test.** A temporal leaf put back is emptied again at once. `restoreLeaf`, `store.ts:1448`.
 5. **[2x, store]** A clock one minute ahead makes a new note count as expired. `store.ts:664`.
 6. **[2x, store]** Neighbouring sections come back in the wrong order; `---` at the very top leaves the title on the blank section; titling doesn't restart the time.
 7. **[code]** If browser storage can't open, "Loading notes…" stays with no message.
