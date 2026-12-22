@@ -199,6 +199,30 @@ describe('createNotesStore', () => {
     expect(store.listLeaves().some((leaf) => leaf.pinned)).toBe(false);
   });
 
+  it('keeps a section\u2019s title with it, and drops it when joined', () => {
+    const store = createNotesStore(new Y.Doc());
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
+    const L = DEFAULT_LEAF_ID;
+    const a = store.insertTextChunk(L, null, 'one');
+    const b = store.splitChunk(L, a, 'one', 'two');
+    expect(store.sectionTitles(L).size).toBe(0);
+
+    store.setSectionTitle(L, b, '  Later  ');
+    expect(store.sectionTitles(L).get(b)).toEqual({ title: 'Later', head: b });
+    expect(store.sectionTitles(L).has(a)).toBe(false);
+    store.setSectionTitle(L, a, 'First');
+    expect(store.sectionTitles(L).get(a)?.title).toBe('First');
+
+    // An empty one takes it away.
+    store.setSectionTitle(L, a, ' ');
+    expect(store.sectionTitles(L).has(a)).toBe(false);
+
+    // Joined to the section before, its title is gone with its line.
+    store.removeBreak(L, b);
+    expect(store.sections(L)).toEqual([[a, b]]);
+    expect(store.sectionTitles(L).size).toBe(0);
+  });
+
   it('clears a temporal leaf\u2019s sections once their days are up', () => {
     const DAY = 86_400_000;
     const store = createNotesStore(new Y.Doc());

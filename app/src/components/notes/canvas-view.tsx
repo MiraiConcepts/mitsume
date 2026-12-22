@@ -1063,6 +1063,11 @@ function Canvas({
     [handlers, api]
   );
   const times = useTimeLeft(store, canvasId, allItems);
+  const titles = useMemo(
+    () => store.sectionTitles(canvasId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allItems says when
+    [store, canvasId, allItems]
+  );
   const boxes = sections.map((section) => ({
     ...section,
     rect: boxAround(section.ids.map((id) => placeOf(items[id])))!,
@@ -1181,6 +1186,7 @@ function Canvas({
               key={id}
               id={id}
               rect={rect}
+              title={titles.get(id)?.title}
               days={times?.get(id)?.days}
               fade={fadeOf(times?.get(id))}
               // Another one in your hand goes over it.

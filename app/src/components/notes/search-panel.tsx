@@ -32,20 +32,32 @@ function search(store: NotesStore, query: string): Row[] {
   for (const leaf of store.listLeaves()) {
     const head: Row = { kind: 'leaf', key: leaf.id, icon: leaf.icon };
     let listed = false;
+    const titles = store.sectionTitles(leaf.id);
+    const titled = new Set<string>();
     for (const id of store.noteRows(leaf.id).flatMap((row) => row.ids)) {
       const item = store.getItem(leaf.id, id);
       if (!item) continue;
       const file = isFileItem(item);
       const text = isTextItem(item) ? item.text : file ? item.name : null;
-      if (text === null) continue;
-      for (const [index, found] of findIn(text, words).entries()) {
+      // A section's title is looked through as a line over its first note.
+      const title = titles.get(id);
+      const lines: [string, Found][] = [];
+      if (title && !titled.has(title.head)) {
+        titled.add(title.head);
+        const [found] = findIn(title.title, words);
+        if (found) lines.push([`${id}:title`, found]);
+      }
+      if (text !== null)
+        for (const [index, found] of findIn(text, words).entries())
+          lines.push([`${id}:${index}`, found]);
+      for (const [key, found] of lines) {
         if (hits === MOST) return rows;
         if (!listed) rows.push(head);
         listed = true;
         hits += 1;
         rows.push({
           kind: 'hit',
-          key: `${id}:${index}`,
+          key,
           leafId: leaf.id,
           id,
           file,

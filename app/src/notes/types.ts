@@ -28,6 +28,8 @@ type Placed = {
    * sectionStarts in the store).
    */
   section?: boolean;
+  /** Its section's title, on one chunk of a section that has one. */
+  title?: string;
   /** When it was last written in, in a temporal leaf (see timeLeft). */
   touched?: number;
   /** You dragged or resized it: Tidy leaves the cards of its section be. */

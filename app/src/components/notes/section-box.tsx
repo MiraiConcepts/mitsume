@@ -92,8 +92,11 @@ const styles = StyleSheet.create({
     // The same as a note's, which so needs no edge of its own.
     backgroundColor: theme.backgroundElement,
   },
+  // Not along the top, where its bar is: no line of any color there, which
+  // between the bar and the lit sides was seen as a gap.
   lit: {
     borderColor: AccentColor,
+    borderTopColor: theme.backgroundElement,
   },
   over: {
     zIndex: RAISED,

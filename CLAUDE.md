@@ -9,7 +9,9 @@ that are two views of the same **chunks**. Every chunk is a card: a text
 chunk is a text card, an image chunk an image card. Typing `---` on its own
 line splits a chunk and starts a section; Backspace at a chunk's start merges
 it up. The notes are one section until a break; a section's photos share one
-masonry gallery. On the canvas each section is drawn as one card around its
+masonry gallery. Every section starts with a line; pressing it gives the section
+a title, written there and shown on its bar on the canvas (`section-head.tsx`,
+`title` on a chunk of the section). On the canvas each section is drawn as one card around its
 own (`section-boxes.ts`); pressing it goes to it in the notes. A card moves
 by the bar along its top alone (`card-bar.tsx`); a drag anywhere else moves the
 canvas. Moving a card never changes the notes order (a separate per-leaf root array,

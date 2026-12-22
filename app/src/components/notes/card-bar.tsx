@@ -17,7 +17,7 @@ import type { SharedValue } from 'react-native-reanimated';
  * How tall the bar is, in the canvas's own measure: a section's fits in the
  * room between sections, one card's in the room between cards.
  */
-export const BAR = 32;
+export const BAR = 40;
 const OWN_BAR = 16;
 /** Room over it, and a little under, to take hold of. */
 const OVER = 10;
@@ -38,6 +38,7 @@ export function CardBar({
   rect,
   own = false,
   under = false,
+  title,
   days,
   fade = 1,
   tx,
@@ -55,6 +56,8 @@ export function CardBar({
   own?: boolean;
   /** Another section is in your hand, and goes over this one. */
   under?: boolean;
+  /** Its section's title, if it has one, said at its start. */
+  title?: string;
   /** In a temporal leaf: the days its section has left, said at its end. */
   days?: number;
   /** And how much of it is left to see (see SectionBox). */
@@ -114,10 +117,16 @@ export function CardBar({
   const grips = useAnimatedStyle(() => ({
     transform: [{ scale: zoom.value }],
   }));
+  // The title is as large as the bar looks too, and stops short of the grip.
+  const named = useAnimatedStyle(() => ({
+    opacity: tall * zoom.value < 16 ? 0 : 1,
+    left: Spacing.three * zoom.value,
+    transform: [{ scale: zoom.value }],
+  }));
   // The days need more room than the grip, and are as large as the bar looks.
   const timer = useAnimatedStyle(() => ({
     opacity: tall * zoom.value < 16 ? 0 : 1,
-    right: Spacing.two * zoom.value,
+    right: Spacing.three * zoom.value,
     transform: [{ scale: zoom.value }],
   }));
   return (
@@ -133,12 +142,30 @@ export function CardBar({
       >
         <Animated.View style={[styles.back, drawn]}>
           <View style={[styles.bar, { opacity: fade }]}>
+            {title !== undefined && (
+              <Animated.View
+                style={[
+                  styles.named,
+                  {
+                    width: Math.max(
+                      0,
+                      rect.w / 2 - GRIP / 2 - Spacing.three - Spacing.two
+                    ),
+                  },
+                  named,
+                ]}
+              >
+                <ThemedText numberOfLines={1} style={styles.days}>
+                  {title}
+                </ThemedText>
+              </Animated.View>
+            )}
             {days !== undefined && (
               <Animated.View
                 accessibilityLabel={`${days} ${days === 1 ? 'day' : 'days'} left`}
                 style={[styles.timer, timer]}
               >
-                <TimerIcon size={14} color={OnAccentColor} />
+                <TimerIcon size={20} color={OnAccentColor} />
                 <ThemedText style={styles.days}>{days}</ThemedText>
               </Animated.View>
             )}
@@ -187,11 +214,19 @@ const styles = StyleSheet.create({
     transformOrigin: 'right center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: Spacing.one,
+  },
+  named: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    transformOrigin: 'left center',
+    justifyContent: 'center',
+    pointerEvents: 'none',
   },
   days: {
-    fontSize: 12,
-    lineHeight: 14,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: '600',
     color: OnAccentColor,
   },

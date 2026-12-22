@@ -46,6 +46,13 @@ import { hasEditor } from '../../../modules/mitsume-editor';
 import { PhotoGallery } from './photo-gallery';
 import { createRowKeys } from './row-keys';
 import { Flash } from './flash';
+import {
+  HEAD,
+  HEAD_PAD,
+  HEAD_UNDER,
+  SECTION_LINE,
+  SectionHead,
+} from './section-head';
 import { SectionTools, TOOLS_SPACE } from './section-tools';
 import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
@@ -99,7 +106,6 @@ const GAP = Spacing.two + Spacing.one;
 /** The line beside the canvas. */
 export const DIVIDER = 2;
 /** The line between two sections: lighter than what divides the views. */
-const SECTION_LINE = 2;
 /** Within this many px of the end counts as reading the latest note. */
 const AT_END_SLOP = 24;
 /** How long a spotlit note stays highlighted. */
@@ -189,6 +195,11 @@ export function Notepad({
   const list = useYSnapshot<string[]>(store.chunkListFor(leafId));
   // In a temporal leaf: what each section has left.
   const times = useTimeLeft(store, leafId, items);
+  const titles = useMemo(
+    () => store.sectionTitles(leafId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- both say when
+    [store, leafId, items, list]
+  );
   // Photos that follow each other are one row, which goes by its first one.
   const { chunks, starts, photosOf, rowOf } = useMemo(
     () => {
@@ -691,7 +702,13 @@ export function Notepad({
 
   /** How far into its row a chunk starts, below the line or the gap. */
   const topOf = (id: string, index: number) =>
-    starts.has(id) ? 2 * Spacing.three + SECTION_LINE : index > 0 ? GAP : 0;
+    starts.has(id)
+      ? HEAD_PAD + HEAD + HEAD_UNDER
+      : index > 0
+        ? GAP
+        : chunks.length > 0
+          ? HEAD + HEAD_UNDER
+          : 0;
 
   const headOf = (index: number): string => {
     let head = Math.min(index, chunks.length - 1);
@@ -799,13 +816,21 @@ export function Notepad({
                     focusable={false}
                     style={styles.aboveLine}
                   />
-                  <View
-                    testID="section-line"
-                    style={[styles.divider, { opacity: fade }]}
-                  />
                 </>
               ) : (
                 index > 0 && <View style={styles.gap} />
+              )}
+              {/* Every section has its line, the first one too: where its
+                  title is, and is given. Not a leaf with nothing in it. */}
+              {first && item !== empty && (
+                <SectionHead
+                  title={titles.get(item.id)?.title}
+                  top={index === 0}
+                  fade={fade}
+                  onTitle={(title) =>
+                    store.setSectionTitle(leafId, item.id, title)
+                  }
+                />
               )}
               {timed && (
                 <View
@@ -1098,22 +1123,14 @@ const styles = StyleSheet.create({
     ...textCursor,
   },
   aboveLine: {
-    height: Spacing.three,
+    height: HEAD_PAD,
     marginHorizontal: -Spacing.four,
     ...textCursor,
-  },
-  divider: {
-    height: SECTION_LINE,
-    marginBottom: Spacing.three,
-    // The accent, faded into the page, as the canvas's dots are.
-    backgroundColor: theme.dot,
-    pointerEvents: 'none',
   },
   chunk: {
     zIndex: 0,
   },
-  // At the end of its section's line, which stops for it; the first section
-  // has no line, and it is over its first words.
+  // At the end of its section's line, which stops for it.
   timer: {
     position: 'absolute',
     right: 0,
@@ -1133,7 +1150,7 @@ const styles = StyleSheet.create({
     color: AccentColor,
   },
   timerAtTop: {
-    top: -26,
+    top: HEAD / 2 - 12,
   },
   // Over what it covers, as photos and cards would hide it otherwise.
   all: {

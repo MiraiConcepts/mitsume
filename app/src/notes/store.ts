@@ -357,6 +357,8 @@ export function createNotesStore(doc: Y.Doc) {
           const order = chunkOrder(leafId);
           for (let i = order.indexOf(id); i >= 0; i -= 1) {
             itemsMapFor(leafId).get(order[i])!.set('section', false);
+            // The section it joins has its own title, or none.
+            itemsMapFor(leafId).get(order[i])!.delete('title');
             // It may belong to photos just above that the notes don't show.
             if (
               i === 0 ||
@@ -376,10 +378,13 @@ export function createNotesStore(doc: Y.Doc) {
     const order = chunkOrder(leafId);
     const next = order[order.indexOf(id) + 1];
     // Said outright: what the next one follows is about to change.
-    if (next)
-      itemsMapFor(leafId)
-        .get(next)!
-        .set('section', starts.has(id) || starts.has(next));
+    if (next) {
+      const yNext = itemsMapFor(leafId).get(next)!;
+      // Its section's title stays with what is left of the section.
+      const title = itemsMapFor(leafId).get(id)?.get('title');
+      if (title && !starts.has(next)) yNext.set('title', title);
+      yNext.set('section', starts.has(id) || starts.has(next));
+    }
     itemsMapFor(leafId).delete(id);
     unlist(leafId, id);
   };
@@ -424,6 +429,37 @@ export function createNotesStore(doc: Y.Doc) {
     }
     return all;
   };
+
+  /**
+   * The title of each section that has one, by every chunk of it; `head` is
+   * the section's first chunk. A title is kept on one chunk of its section,
+   * the first when it is given.
+   */
+  const sectionTitles = (
+    leafId: string
+  ): Map<string, { title: string; head: string }> => {
+    const titles = new Map<string, { title: string; head: string }>();
+    const items = itemsMapFor(leafId);
+    for (const ids of sections(leafId)) {
+      const kept = ids
+        .map((id) => items.get(id)?.get('title'))
+        .find((title) => typeof title === 'string' && title.length > 0);
+      if (typeof kept !== 'string') continue;
+      for (const id of ids) titles.set(id, { title: kept, head: ids[0] });
+    }
+    return titles;
+  };
+
+  /** Gives the section chunk `id` is in a title; none, for an empty one. */
+  const setSectionTitle = (leafId: string, id: string, title: string) =>
+    transactUI(() => {
+      const ids = sections(leafId).find((all) => all.includes(id));
+      if (!ids) return;
+      const items = itemsMapFor(leafId);
+      const next = title.trim();
+      for (const each of ids) items.get(each)?.delete('title');
+      if (next) items.get(ids[0])?.set('title', next);
+    });
 
   const rectsOf = (leafId: string, ids: readonly string[]): Rect[] =>
     ids.map((id) => rectOf(itemsMapFor(leafId).get(id)!));
@@ -1595,6 +1631,8 @@ export function createNotesStore(doc: Y.Doc) {
     moveSection,
     tidy,
     sections,
+    sectionTitles,
+    setSectionTitle,
     sectionOf,
     isLastSection,
     sectionToEnd,
