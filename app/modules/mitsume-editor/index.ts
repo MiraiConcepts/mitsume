@@ -13,9 +13,15 @@ export type EditorHandle = {
 
 export type EditorProps = {
   ref?: Ref<EditorHandle>;
-  /** The note, as Markdown. */
-  value: string;
-  onChangeText: (event: { nativeEvent: { text: string } }) => void;
+  /**
+   * The note, as Markdown, and the `count` of the last change that is in it:
+   * the field ignores a note older than what is typed in it.
+   */
+  note: { text: string; seen: number };
+  /** `base` is what the field had before the change. */
+  onChangeText: (event: {
+    nativeEvent: { text: string; base: string; count: number };
+  }) => void;
   onSelection?: (event: {
     nativeEvent: { start: number; end: number };
   }) => void;
@@ -42,10 +48,16 @@ export type EditorProps = {
   style?: StyleProp<ViewStyle>;
 };
 
-/** Whether this app was built with the field (Android, since 0.1.11). */
+/**
+ * Whether this app was built with the field as it is now, which counts its
+ * changes (Android, since 0.1.20). One built before, as a development build
+ * can be, would show every note blank and write that over it: it gets the
+ * plain field instead.
+ */
 export const hasEditor =
   Platform.OS === 'android' &&
-  requireOptionalNativeModule('MitsumeEditor') !== null;
+  requireOptionalNativeModule<{ counts?: boolean }>('MitsumeEditor')?.counts ===
+    true;
 
 /**
  * Android's own text field, with a note's Markdown drawn in it as you type.

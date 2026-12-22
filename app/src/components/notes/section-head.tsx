@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -37,15 +37,25 @@ export function SectionHead({
 }) {
   const [writing, setWriting] = useState(false);
   const [written, setWritten] = useState('');
-  const dropped = useRef(false);
+  // What to keep once the field is left; null when there is nothing to.
+  const unsaved = useRef<string | null>(null);
+  const keep = useRef(() => {});
+  useEffect(() => {
+    keep.current = () => {
+      const next = unsaved.current;
+      unsaved.current = null;
+      if (next !== null && next.trim() !== (title ?? '')) onTitle(next);
+    };
+  });
+  // On Android going to another leaf takes the field away without a blur.
+  useEffect(() => () => keep.current(), []);
   const write = () => {
     setWritten(title ?? '');
-    dropped.current = false;
     setWriting(true);
   };
   const done = () => {
     setWriting(false);
-    if (!dropped.current && written.trim() !== (title ?? '')) onTitle(written);
+    keep.current();
   };
   return (
     <View style={[styles.head, { opacity: fade }]}>
@@ -61,11 +71,14 @@ export function SectionHead({
             testID="section-title-field"
             accessibilityLabel="Section title"
             value={written}
-            onChangeText={setWritten}
+            onChangeText={(next) => {
+              setWritten(next);
+              unsaved.current = next;
+            }}
             onBlur={done}
             onKeyPress={(e) => {
               if (e.nativeEvent.key !== 'Escape') return;
-              dropped.current = true;
+              unsaved.current = null;
               setWriting(false);
             }}
             placeholder="Title"

@@ -22,14 +22,14 @@ import {
 } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
-import { breakAt, textStart } from '@/notes/text-edit';
+import { breakAt, rebase, textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
 import { webCursor } from '@/utils/web-cursor';
 import { fadeOf, useTimeLeft } from '@/notes/use-time-left';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
 
-import { applyEdit } from './apply-edit';
+import { applyEdit, canUndoIn, restartField } from './apply-edit';
 import { useEditorHub } from './editor-hub';
 import { caretOf, focusField, setCaret } from './field-caret';
 import {
@@ -60,7 +60,7 @@ import { usePhotoSpot } from './use-photo-spot';
 import { usePasteLinks } from './use-paste-link';
 
 import type { PlacePhotos } from './use-paste';
-import type { AddedLinks, NotesStore } from '@/notes/store';
+import type { AddedLinks, Broken, NotesStore } from '@/notes/store';
 import type {
   CanvasItem,
   CanvasItems,
@@ -327,8 +327,12 @@ export function Notepad({
     const item = store.getItem(leafId, id);
     return item && isTextItem(item) ? item.text : '';
   };
-  const onChange = (id: string, next: string) => {
+  // The last break typed, for the undo key to take back.
+  const broken = useRef<Broken | null>(null);
+  /** `base` is what the field had before, if that can be behind the note. */
+  const onChange = (id: string, typed: string, base?: string) => {
     const old = textOf(id);
+    const next = base === undefined ? typed : rebase(base, typed, old);
     // A divider asked for again in a section with nothing in it yet takes
     // that section back: the same as Backspace there.
     if (
@@ -345,11 +349,20 @@ export function Notepad({
     if (!split) return;
     // The field goes on with what came after the break.
     const after = textOf(split);
+    const web = Platform.OS === 'web';
+    if (web) restartField(fields.current.get(id), after);
+    // One paste can hold several: those are not taken back.
+    const order = store.chunkOrder(leafId);
+    broken.current =
+      order[order.indexOf(split) - 1] === id
+        ? { from: id, to: split, was: old, before: textOf(id), after }
+        : null;
     const before = (text: string) =>
       text.endsWith(after) ? text.slice(0, text.length - after.length) : '';
-    rowKeys.handOver(id, split, [before(old), before(next)]);
+    // On web the field has let go of it by now (see restartField).
+    rowKeys.handOver(id, split, web ? [] : [before(old), before(next)]);
     enter(split);
-    if (Platform.OS !== 'web') {
+    if (!web) {
       // At the end of the notes it can end up just where the old row was.
       tops.current.set(split, tops.current.get(id) ?? 0);
     }
@@ -357,10 +370,15 @@ export function Notepad({
     // moving it could cross what is being typed.
     if (after) pendingFocus.current = { id: split, caret: 0 };
   };
-  const onFieldChange = (key: string, raw: string) => {
+  const onFieldChange = (key: string, raw: string, rawBase?: string) => {
     const { id, text } = rowKeys.read(key, raw);
-    if (id === null) onTailChange(text);
-    else onChange(id, text);
+    if (id === null) return onTailChange(text);
+    // Without what is still in front of it there, as the text is.
+    const front = raw.slice(0, raw.length - text.length);
+    const base = rawBase?.startsWith(front)
+      ? rawBase.slice(front.length)
+      : undefined;
+    onChange(id, text, base);
   };
 
   const focusNote = (id: string, caret: Focus['caret'] = 0) => {
@@ -467,6 +485,23 @@ export function Notepad({
       caretOf(e.target) ?? (id === null ? null : carets.current.get(id));
     const column = goalX.current;
     goalX.current = null;
+    // The field's own undo first; with nothing left in it, the break it
+    // started with.
+    if (
+      Platform.OS === 'web' &&
+      key.toLowerCase() === 'z' &&
+      (keys.metaKey || keys.ctrlKey) &&
+      !keys.shiftKey &&
+      !keys.altKey &&
+      broken.current?.to === id &&
+      !canUndoIn(e.target)
+    ) {
+      const { from, was, after } = broken.current;
+      if (store.unbreak(leafId, broken.current))
+        pendingFocus.current = { id: from, caret: was.length - after.length };
+      broken.current = null;
+      return e.preventDefault();
+    }
     if (!caret || caret.start !== caret.end || keys.isComposing) return;
     const index =
       id === null ? chunks.length : chunks.findIndex((c) => c.id === id);
@@ -648,6 +683,8 @@ export function Notepad({
     // Its row stays put, so it won't be laid out anew.
     tops.current.set(id, tops.current.get(TAIL) ?? 0);
     enter(id);
+    // It is that note's now, also before it is drawn as such.
+    if (tailField.current) fields.current.set(id, tailField.current);
     onChange(id, next);
   };
 
@@ -827,9 +864,11 @@ export function Notepad({
                   title={titles.get(item.id)?.title}
                   top={index === 0}
                   fade={fade}
-                  onTitle={(title) =>
-                    store.setSectionTitle(leafId, item.id, title)
-                  }
+                  onTitle={(title) => {
+                    // Kept as the leaf closes, which can be as it goes.
+                    if (store.leaves.has(leafId))
+                      store.setSectionTitle(leafId, item.id, title);
+                  }}
                 />
               )}
               {timed && (
@@ -905,7 +944,7 @@ export function Notepad({
                       else fields.current.delete(item.id);
                     }}
                     // This field's key as it was drawn: it may be another's by now.
-                    onChange={(next) => onFieldChange(key, next)}
+                    onChange={(next, base) => onFieldChange(key, next, base)}
                     onKeyPress={(e) =>
                       onKeyPress(item === empty ? null : item.id, e)
                     }
@@ -984,7 +1023,7 @@ function TextChunk({
   placeholderColor: string;
   autoFocus: boolean;
   register: (field: TextInput | null) => void;
-  onChange: (next: string) => void;
+  onChange: (next: string, base?: string) => void;
   onKeyPress: (e: NativeSyntheticEvent<TextInputKeyPressEventData>) => void;
   onCaret: (caret: { start: number; end: number }) => void;
   onFocus: () => void;

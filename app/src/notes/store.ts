@@ -70,6 +70,16 @@ export const DEFAULT_LEAF_ICON = 'book';
  */
 export type AddedLinks = { last: string; rest: string | null };
 
+/** A break just typed: the note it was typed in, and the two it left. */
+export type Broken = {
+  from: string;
+  to: string;
+  /** All of the note before the break. */
+  was: string;
+  before: string;
+  after: string;
+};
+
 /** A row of the notes: one text chunk, or photos that follow each other. */
 export type NoteRow = {
   ids: string[];
@@ -921,6 +931,28 @@ export function createNotesStore(doc: Y.Doc) {
     return { id: prevId, caret };
   };
 
+  /**
+   * Takes back a break typed in a note, which then reads as it did before.
+   * Says whether it could: not once either note, or the title, has changed.
+   */
+  const unbreak = (leafId: string, broken: Broken): boolean => {
+    const { from, to, was, before, after } = broken;
+    const order = noteOrder(leafId);
+    if (
+      from === to ||
+      order[order.indexOf(to) - 1] !== from ||
+      textOf(leafId, from)?.toString() !== before ||
+      textOf(leafId, to)?.toString() !== after ||
+      itemsMapFor(leafId).get(to)?.get('title') !== undefined
+    )
+      return false;
+    doc.transact(() => {
+      mergeChunkUp(leafId, to);
+      setChunkText(leafId, from, was);
+    }, TYPING_ORIGIN);
+    return true;
+  };
+
   /** Takes away a text chunk with nothing in it. Not an undo step. */
   const dropBlankChunk = (leafId: string, id: string) => {
     if (textOf(leafId, id)?.length !== 0) return;
@@ -1417,6 +1449,9 @@ export function createNotesStore(doc: Y.Doc) {
    * each as one thing to put back. Under a name its first chunk gives it: two
    * devices that do so at once put away one thing, not two. A section with
    * nothing written in it is left: it has nothing to lose. Returns how many.
+   *
+   * Not an undo step: the leaf that is open can be another, whose undo would
+   * take it out of the archive and put it back nowhere.
    */
   const clearOld = (now: number = Date.now()): number => {
     let cleared = 0;
@@ -1427,7 +1462,10 @@ export function createNotesStore(doc: Y.Doc) {
         if (!times.get(ids[0])?.gone) continue;
         const blank = ids.every((id) => textOf(leafId, id)?.length === 0);
         if (blank) continue;
-        if (archiveCards(leafId, ids, now, `old-${ids[0]}`)) cleared += 1;
+        // The origin is that of the outermost transaction: none.
+        doc.transact(() => {
+          if (archiveCards(leafId, ids, now, `old-${ids[0]}`)) cleared += 1;
+        });
       }
     }
     return cleared;
@@ -1576,12 +1614,37 @@ export function createNotesStore(doc: Y.Doc) {
    * (so undoing that puts a chunk back where it was); recreate on leaf switch. Call
    * stopCapturing() at each gesture start so quick successive ops stay
    * separate undo steps (default captureTimeout merges within 500ms).
+   *
+   * Typing is no step of it, so a step that made a card (a link pasted, one
+   * taken out of the archive by undo) is dropped once that card is written
+   * in: taking the card back would take the writing along.
    */
-  const createUndoManager = (canvasId: string): Y.UndoManager =>
-    new Y.UndoManager(
+  const createUndoManager = (canvasId: string): Y.UndoManager => {
+    const undoManager = new Y.UndoManager(
       [itemsMapFor(canvasId), chunkListFor(canvasId), archive],
       { trackedOrigins: new Set([UI_ORIGIN]) }
     );
+    const forget = (tr: Y.Transaction) => {
+      if (tr.origin === UI_ORIGIN || tr.origin === undoManager) return;
+      for (const type of tr.changed.keys()) {
+        const made = type instanceof Y.Text ? type._item?.id : undefined;
+        if (!made) continue;
+        // With it go the steps before it, which can't be taken back alone.
+        for (const stack of [undoManager.undoStack, undoManager.redoStack])
+          stack.splice(
+            0,
+            1 + stack.findLastIndex((s) => Y.isDeleted(s.insertions, made))
+          );
+      }
+    };
+    doc.on('afterTransaction', forget);
+    const destroy = undoManager.destroy.bind(undoManager);
+    undoManager.destroy = () => {
+      doc.off('afterTransaction', forget);
+      destroy();
+    };
+    return undoManager;
+  };
 
   return {
     doc,
@@ -1618,6 +1681,7 @@ export function createNotesStore(doc: Y.Doc) {
     setCardSize,
     splitChunk,
     mergeChunkUp,
+    unbreak,
     dropBlankChunk,
     migrateNotepads,
     itemsMapFor,

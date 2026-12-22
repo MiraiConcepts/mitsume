@@ -34,9 +34,6 @@ import expo.modules.kotlin.views.ExpoView
 import kotlin.math.max
 import kotlin.math.min
 
-/** How many of the notes it last told of it remembers, to know an old one. */
-private const val TOLD = 40
-
 /**
  * A note's text field: Android's own, so the keyboard works in it as in any
  * app, with its Markdown drawn by Styler as you type. The note is plain
@@ -61,7 +58,10 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   // Where one character was just typed, and whether a rule is at work on it.
   private var typed = -1
   private var assisting = false
-  private val told = ArrayDeque<String>()
+  // How many changes it has told of, and the note as it was after the last of
+  // them, or since the notes last said what it is.
+  private var count = 0
+  private var last = ""
   private var fitted = -1
   // How much of the last line is free, as last told.
   // As written, with no Markdown drawn: a link's address in its card.
@@ -94,10 +94,11 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
         restyle(force = true)
         if (applying) return
         val text = s.toString()
-        told.addLast(text)
-        if (told.size > TOLD) told.removeFirst()
+        val base = last
+        last = text
+        count++
         ours()
-        onChangeText(mapOf("text" to text))
+        onChangeText(mapOf("text" to text, "base" to base, "count" to count))
       }
     })
     field.setOnFocusChangeListener { _, focused ->
@@ -117,14 +118,18 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
   private fun dp(value: Float) =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics)
 
-  /** The note is this now. One it told of itself earlier is old, and ignored. */
-  fun setValue(value: String) {
+  /**
+   * The note is this now, as of the first `seen` changes told. With more on
+   * their way it is old, and ignored: the notes say it again once they have
+   * those too.
+   */
+  fun setNote(value: String, seen: Int) {
+    if (seen < count) return
     val text = field.text ?: return
     val now = text.toString()
     if (value == now) return
     // Cut at a divider, say: what the notes do next is this note's doing.
     ours()
-    if (told.isNotEmpty() && told.last() != value && told.contains(value)) return
     // Only what differs is replaced, so the caret and the keyboard stay put.
     var head = 0
     val most = min(now.length, value.length)
@@ -134,6 +139,7 @@ class EditorView(context: Context, appContext: AppContext) : ExpoView(context, a
     applying = true
     text.replace(head, now.length - tail, value, head, value.length - tail)
     applying = false
+    last = text.toString()
   }
 
   fun setLook(colors: Map<String, String>) {

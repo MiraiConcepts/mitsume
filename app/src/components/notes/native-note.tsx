@@ -83,7 +83,8 @@ export function NativeNote({
 }: Pick<TextInputProps, 'onKeyPress' | 'onFocus' | 'onBlur' | 'placeholder'> & {
   ref?: Ref<TextInput>;
   value: string;
-  onChangeText: (text: string) => void;
+  /** With what the field had before: the note can be ahead of that. */
+  onChangeText: (text: string, base?: string) => void;
   onCaret: (caret: Selection) => void;
   plain?: boolean;
   style?: StyleProp<TextStyle>;
@@ -93,6 +94,7 @@ export function NativeNote({
   const [field] = useState(() => new NativeField());
   const input = field as unknown as TextInput;
   useImperativeHandle(ref, () => input, [input]);
+  const [seen, setSeen] = useState(0);
   const live = useRef({ value, onChangeText });
   useEffect(() => {
     live.current = { value, onChangeText };
@@ -116,7 +118,7 @@ export function NativeNote({
   return (
     <MitsumeEditor
       ref={(view) => field.attach(view)}
-      value={value}
+      note={{ text: value, seen }}
       plain={plain}
       crossOut={crossOut}
       placeholder={placeholder}
@@ -132,7 +134,11 @@ export function NativeNote({
       style={box as ViewStyle}
       // Lists and boxes are the field's own doing (Assist.kt): typing is
       // faster than a round trip through here.
-      onChangeText={({ nativeEvent: { text } }) => onChangeText(text)}
+      onChangeText={({ nativeEvent: { text, base, count } }) => {
+        onChangeText(text, base);
+        // After it: said before the note has the change, it would be undone.
+        setSeen(count);
+      }}
       onSelection={({ nativeEvent: caret }) => {
         field.told(caret);
         onCaret(caret);

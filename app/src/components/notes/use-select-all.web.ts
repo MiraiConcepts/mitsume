@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 
 import { fieldOf } from '@/editor/field';
 
+import { isEditable } from './is-editable';
+
 import type { Half, SelectAll } from './use-select-all';
 
 export type { Half, SelectAll };
@@ -34,6 +36,8 @@ export function useSelectAll(options: SelectAll): void {
       const key = e.key.toLowerCase();
       const mod = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
       const field = fieldOf(e.target);
+      // A field that is no note, as a section's title, has its own mod+A.
+      if (!field && isEditable(e.target)) return;
       const take = () => {
         e.preventDefault();
         e.stopImmediatePropagation();

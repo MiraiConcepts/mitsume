@@ -280,6 +280,18 @@ describe('createNotesStore', () => {
     expect(store.clearOld(now + 99 * DAY)).toBe(0);
   });
 
+  it('leaves what a temporal leaf cleared to the archive, not to undo', () => {
+    const store = createNotesStore(new Y.Doc());
+    store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
+    const other = store.createLeaf('star');
+    store.insertTextChunk(other, null, 'precious');
+    store.setLeafTemporal(other, true);
+    const undo = store.createUndoManager(DEFAULT_LEAF_ID);
+    expect(store.clearOld(Date.now() + 8 * 86_400_000)).toBe(1);
+    undo.undo();
+    expect(store.listArchive()).toHaveLength(1);
+  });
+
   it('deletes a leaf with its items and notepad, returning its hashes', () => {
     const store = createNotesStore(new Y.Doc());
     store.ensureDefaultLeaf(DEFAULT_LEAF_ID);
@@ -707,6 +719,64 @@ describe('createNotesStore', () => {
       undo.undo();
       expect(rowsOf(store)).toEqual([[a]]);
       expect(textOf(store, a)).toBe('above\n\nbelow');
+    });
+
+    it('never undoes a pasted link along with what was typed since', () => {
+      const store = setup();
+      const url = 'https://example.com/';
+      const a = store.insertTextChunk(L, null, 'above\n\nbelow');
+      const undo = store.createUndoManager(L);
+      const { last, rest } = store.addLinks(L, a, 6, [url]);
+      store.typeChunk(L, rest!, 'below, and more');
+      undo.undo();
+      expect([a, last, rest!].map((id) => textOf(store, id))).toEqual([
+        'above',
+        url,
+        'below, and more',
+      ]);
+    });
+
+    it('never redoes archiving a card that was written in since', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'one');
+      const undo = store.createUndoManager(L);
+      store.archiveCards(L, [a]);
+      undo.undo();
+      store.typeChunk(L, a, 'one and more');
+      undo.redo();
+      expect(textOf(store, a)).toBe('one and more');
+      expect(store.listArchive()).toEqual([]);
+    });
+
+    it('still undoes a step when another card was typed in', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'one');
+      const b = store.insertTextChunk(L, a, 'two');
+      const undo = store.createUndoManager(L);
+      store.archiveCards(L, [a]);
+      store.typeChunk(L, b, 'two and more');
+      undo.undo();
+      expect(textOf(store, a)).toBe('one');
+      expect(textOf(store, b)).toBe('two and more');
+    });
+
+    it('takes a break back, unless a note changed since', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'one\n--');
+      const b = store.typeChunk(L, a, 'one\n---\ntwo')!;
+      const broken = {
+        from: a,
+        to: b,
+        was: 'one\n--\ntwo',
+        before: 'one',
+        after: 'two',
+      };
+      store.typeChunk(L, a, 'one!');
+      expect(store.unbreak(L, broken)).toBe(false);
+      store.typeChunk(L, a, 'one');
+      expect(store.unbreak(L, broken)).toBe(true);
+      expect(store.chunkOrder(L)).toEqual([a]);
+      expect(textOf(store, a)).toBe('one\n--\ntwo');
     });
 
     it('keeps a link among the notes on the canvas, a video under them', () => {

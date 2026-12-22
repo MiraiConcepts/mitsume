@@ -120,7 +120,7 @@ export function NotesScreen() {
 }
 
 function NotesReady({ handle }: { handle: NotesHandle }) {
-  const { store } = handle;
+  const { store, provider, synced } = handle;
   const edges = useSafeAreaInsets();
   const offline = useOffline(handle);
   // The strip is clear of the top edge for all that is under it.
@@ -161,16 +161,21 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   );
 
   // What a temporal leaf has had long enough goes to the archive: once the
-  // server has had its chance to say what was written elsewhere, then hourly.
+  // server has said what was written elsewhere, then hourly. Never while it
+  // can't be asked: a section that looks old here can have been written in on
+  // another device, and those words would be lost.
   useEffect(() => {
-    const clear = () => store.clearOld();
-    const first = setTimeout(clear, 6000);
+    let live = true;
+    const clear = () => {
+      if (live && (!provider || provider.isSynced)) store.clearOld();
+    };
+    void synced.then(clear);
     const hourly = setInterval(clear, 3_600_000);
     return () => {
-      clearTimeout(first);
+      live = false;
       clearInterval(hourly);
     };
-  }, [store]);
+  }, [store, provider, synced]);
 
   // Two devices each deleting a different one of the last two leaves can
   // merge into none; seed a fresh first leaf rather than show nothing.

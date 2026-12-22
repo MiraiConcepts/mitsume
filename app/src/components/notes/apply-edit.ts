@@ -14,3 +14,12 @@ export function applyEdit(
   // Once the field holds the new text; before that the caret may not fit.
   requestAnimationFrame(() => setCaret(field, next.start, next.end));
 }
+
+/** The native field is told by its next value (see NativeNote). */
+export function restartField(
+  _field: TextInput | undefined,
+  _text: string
+): void {}
+
+/** There is no undo key to answer there. */
+export const canUndoIn = (_field: unknown): boolean => true;

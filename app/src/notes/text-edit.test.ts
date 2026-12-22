@@ -6,6 +6,7 @@ import {
   expandBox,
   outsideBox,
   readBoxes,
+  rebase,
   removeBox,
   showBoxes,
   taskLines,
@@ -52,6 +53,29 @@ describe('diffEdit', () => {
       removed: 1,
       inserted: '',
     });
+  });
+
+  it('never cuts an emoji in half', () => {
+    // Each pair shares a half: the first two the front one, the last the back.
+    const cases = [
+      ['😀😁', '😁'],
+      ['😀', '😁'],
+      ['😁', '😀😁'],
+      ['👍🏽', '👍🏿'],
+      ['🇫🇷🇩🇪', '🇩🇪'],
+      ['a😀b', 'a🈀b'],
+    ];
+    for (const [prev, next] of cases) {
+      const edit = diffEdit(prev, next);
+      expect(apply(prev, edit)).toBe(next);
+      const { index, removed, inserted } = edit;
+      for (const part of [
+        prev.slice(0, index),
+        prev.slice(index, index + removed),
+        inserted,
+      ])
+        expect(part.isWellFormed()).toBe(true);
+    }
   });
 
   it('handles typing into and clearing an empty note', () => {
@@ -176,7 +200,33 @@ describe('breakAt', () => {
   });
 });
 
+describe('rebase', () => {
+  it('is what was typed when nothing else changed', () => {
+    expect(rebase('ab', 'abc', 'ab')).toBe('abc');
+  });
+  it('keeps what came in from elsewhere meanwhile', () => {
+    expect(rebase('one\ntwo', 'one\ntwo!', 'zero\none\ntwo')).toBe(
+      'zero\none\ntwo!'
+    );
+    expect(rebase('one\ntwo', 'one!\ntwo', 'one\ntwo\nthree')).toBe(
+      'one!\ntwo\nthree'
+    );
+    expect(rebase('hello', 'hell', 'hello there')).toBe('hell there');
+  });
+  it('does not bring back what was deleted elsewhere', () => {
+    expect(rebase('hello', 'hello!', 'he')).toBe('he!');
+    expect(rebase('hello', 'helXlo', '')).toBe('X');
+  });
+});
+
 describe('continueList', () => {
+  it('takes a number too long for a list as text', () => {
+    expect(continueList('9876543210) call', 16)).toBeNull();
+    expect(continueList('999999999. a', 12)?.text).toBe(
+      '999999999. a\n1000000000. '
+    );
+  });
+
   const enter = (marked: string) => {
     const s = at(marked);
     return show(continueList(s.text, s.start));

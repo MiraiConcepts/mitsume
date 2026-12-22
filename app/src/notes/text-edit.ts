@@ -8,6 +8,12 @@ export type TextEdit = {
   inserted: string;
 };
 
+const isHigh = (code: number): boolean => code >= 0xd800 && code < 0xdc00;
+const isLow = (code: number): boolean => code >= 0xdc00 && code < 0xe000;
+/** Whether an emoji (or any character of two halves) would be cut at `at`. */
+const cuts = (text: string, at: number): boolean =>
+  isHigh(text.charCodeAt(at - 1)) && isLow(text.charCodeAt(at));
+
 /**
  * The smallest single-span edit between two strings: skip the common prefix,
  * then the common suffix, and replace whatever is left in between.
@@ -17,12 +23,16 @@ export type TextEdit = {
  * would delete and re-insert every character on every keypress — which throws
  * away a concurrent edit made anywhere else in the note, and writes the entire
  * body into the update log each time.
+ *
+ * Emoji that differ can share a half. The edit never starts or ends inside
+ * one: Yjs writes a half on its own as `\uFFFD`, for good and on every device.
  */
 export function diffEdit(prev: string, next: string): TextEdit {
   const shorter = Math.min(prev.length, next.length);
 
   let start = 0;
   while (start < shorter && prev[start] === next[start]) start += 1;
+  if (cuts(prev, start) || cuts(next, start)) start -= 1;
 
   // Bounded by the unmatched remainder so the prefix and suffix can never
   // overlap — without it "aa" → "aaa" would report a negative removal.
@@ -32,12 +42,32 @@ export function diffEdit(prev: string, next: string): TextEdit {
     prev[prev.length - 1 - end] === next[next.length - 1 - end]
   )
     end += 1;
+  if (cuts(prev, prev.length - end) || cuts(next, next.length - end)) end -= 1;
 
   return {
     index: start,
     removed: prev.length - start - end,
     inserted: next.slice(start, next.length - end),
   };
+}
+
+/**
+ * What was typed in a field that didn't have the latest yet: `base` became
+ * `next` there, while the note had become `now`. Only the typing is taken, so
+ * neither what came in meanwhile nor what went is undone by it.
+ */
+export function rebase(base: string, next: string, now: string): string {
+  if (base === now) return next;
+  const { index, removed, inserted } = diffEdit(base, next);
+  const meanwhile = diffEdit(base, now);
+  const moved = (at: number): number => {
+    if (at <= meanwhile.index) return at;
+    const past = at - meanwhile.index - meanwhile.removed;
+    return meanwhile.index + meanwhile.inserted.length + Math.max(0, past);
+  };
+  return (
+    now.slice(0, moved(index)) + inserted + now.slice(moved(index + removed))
+  );
 }
 
 export type Selection = { start: number; end: number };
@@ -48,7 +78,8 @@ export type TextState = Selection & { text: string };
 const NEW_BOX = '- [ ] ';
 const BOX = /^(\s*)[-*+]\s+\[[ xX]\](?:\s+|$)/;
 const LIST = /^(\s*)(?:[-*+]|\d+[.)])\s+/;
-const LIST_ITEM = /^(\s*)(?:([-*+])|(\d+)([.)]))\s+(\[[ xX]\](?:\s+|$))?/;
+// More digits than nine is no list in Markdown, but a phone number, say.
+const LIST_ITEM = /^(\s*)(?:([-*+])|(\d{1,9})([.)]))\s+(\[[ xX]\](?:\s+|$))?/;
 /** `[]` or `[ ]`, with or without its bullet, as the whole line so far. */
 const TYPED_BOX = /^(\s*)(?:[-*+]\s+)?\[ ?\]$/;
 

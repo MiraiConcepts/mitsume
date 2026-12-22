@@ -3,7 +3,8 @@ package com.miraiconcepts.mitsume.editor
 import android.text.Editable
 import android.text.Selection
 
-private val LIST_ITEM = Regex("^(\\s*)(?:([-*+])|(\\d+)([.)]))\\s+(\\[[ xX]\\](?:\\s+|$))?")
+// More digits than nine is no list in Markdown, but a phone number, say.
+private val LIST_ITEM = Regex("^(\\s*)(?:([-*+])|(\\d{1,9})([.)]))\\s+(\\[[ xX]\\](?:\\s+|$))?")
 // `[]` or `[ ]`, with or without its bullet, as the whole line so far.
 private val TYPED_BOX = Regex("^(\\s*)(?:[-*+]\\s+)?\\[ ?\\]$")
 private const val NEW_BOX = "- [ ] "

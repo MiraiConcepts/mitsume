@@ -1,4 +1,9 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  undoDepth,
+} from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
   markdown,
@@ -51,6 +56,13 @@ export type NoteEditor = {
   view: EditorView;
   /** The note is this now, from elsewhere: the caret keeps its place. */
   show: (text: string) => void;
+  /**
+   * It is another note's from here on, which reads this: what was undoable
+   * was the note's before it, and would come back in the wrong one.
+   */
+  restart: (text: string) => void;
+  /** Whether anything typed in it is left to undo. */
+  canUndo: () => boolean;
   /** As if typed: it can be undone, and is told as a change. */
   edit: (next: TextState) => void;
   tune: (tuning: Tuning) => void;
@@ -205,6 +217,7 @@ export function createNoteEditor({
   on,
 }: NoteEditorOptions): NoteEditor {
   const tuned = new Compartment();
+  const past = new Compartment();
   // A note can become a link's address, and back, while you write it: the
   // editor stays, caret and all, and only this changes.
   const tuning = ({
@@ -253,7 +266,7 @@ export function createNoteEditor({
           tuning({ plain: true, crossOut: true, placeholder: undefined })
         ),
         base,
-        history(),
+        past.of(history()),
         keymap.of([...historyKeymap, ...defaultKeymap]),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
@@ -280,15 +293,23 @@ export function createNoteEditor({
     );
     return { from: index, to: index + removed, insert: inserted };
   };
+  const show = (text: string) => {
+    if (text === view.state.doc.toString()) return;
+    view.dispatch({
+      changes: changeTo(text),
+      annotations: [shown.of(true), Transaction.addToHistory.of(false)],
+    });
+  };
   return {
     view,
-    show: (text) => {
-      if (text === view.state.doc.toString()) return;
-      view.dispatch({
-        changes: changeTo(text),
-        annotations: [shown.of(true), Transaction.addToHistory.of(false)],
-      });
+    show,
+    restart: (text) => {
+      show(text);
+      // Taken out and put in again, it is empty.
+      view.dispatch({ effects: past.reconfigure([]) });
+      view.dispatch({ effects: past.reconfigure(history()) });
     },
+    canUndo: () => undoDepth(view.state) > 0,
     edit: (next) =>
       view.dispatch({
         changes: changeTo(next.text),

@@ -50,7 +50,7 @@ function PlainInput({
 }: Omit<TextInputProps, 'value' | 'onChangeText' | 'onSelectionChange'> & {
   ref?: Ref<TextInput>;
   value: string;
-  onChangeText: (text: string) => void;
+  onChangeText: (text: string, base?: string) => void;
   /** Where the caret is now; on web along with the text typed there. */
   onCaret: (caret: Selection) => void;
   /** For the web's editor (note-input.web.tsx): no Markdown in it. */
