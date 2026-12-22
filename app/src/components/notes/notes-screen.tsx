@@ -16,6 +16,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
+import { leaveFocus } from '@/hooks/use-modal-focus';
 import { requestDurableStorage } from '@/notes/blob-cache';
 import { primeBlobs } from '@/notes/blob-source';
 import { deleteLeafWithBlobs } from '@/notes/delete-item';
@@ -214,7 +215,12 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
   // at the foot or its key. What was looked for is kept for the next time.
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const startSearch = useCallback(() => setSearching(true), []);
+  // In place of a menu that is open, not over it.
+  const startSearch = useCallback(() => {
+    setMenu(null);
+    setPickerAt(null);
+    setSearching(true);
+  }, []);
   const stopSearch = useCallback(() => setSearching(false), []);
   useSearchKey(startSearch);
   // The note a found line is in, for the leaf to open at.
@@ -233,6 +239,7 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     saveActiveLeaf(id);
   }, []);
   const openFound = (leafId: string, id: string) => {
+    leaveFocus();
     selectLeaf(leafId);
     setGoTo({ leafId, id, at: Date.now() });
   };

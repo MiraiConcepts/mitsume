@@ -61,6 +61,7 @@ import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
 import { usePhotoSpot } from './use-photo-spot';
+import { wroteNote } from './use-undo-last';
 import { useWheel } from './use-wheel';
 import { ZoomControl } from './zoom-control';
 
@@ -943,6 +944,7 @@ function Canvas({
       // A break on the card splits it: the new card takes the rest, and
       // editing carries on there.
       const split = store.typeChunk(canvasId, id, text);
+      wroteNote();
       if (!split) return;
       following.current = split;
       handlers.select(split);

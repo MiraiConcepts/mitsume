@@ -6,8 +6,8 @@ import {
 } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
 import {
+  deleteMarkupBackward,
   markdown,
-  markdownKeymap,
   markdownLanguage,
 } from '@codemirror/lang-markdown';
 import {
@@ -22,6 +22,7 @@ import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { AccentColor, theme } from '@/constants/theme';
 import { diffEdit } from '@/notes/text-edit';
 
+import { deleteForward, enter, pastedInto, tab } from './list-keys';
 import { look } from './look';
 
 import type { Selection, TextState } from '@/notes/text-edit';
@@ -111,7 +112,17 @@ const keys: KeyBinding[] = [
       return true;
     },
   },
+  { key: 'Enter', run: enter },
+  { key: 'Tab', run: tab(1), shift: tab(-1) },
+  { key: 'Delete', run: deleteForward },
+  { key: 'Backspace', run: deleteMarkupBackward },
 ];
+
+const pasting = EditorView.clipboardInputFilter.of((text, state) => {
+  const { from } = state.selection.main;
+  const line = state.doc.lineAt(from);
+  return pastedInto(line.text.slice(0, from - line.from), text);
+});
 
 /** `[]` and a space, at the start of a line, is a task. */
 const typedBox = EditorView.inputHandler.of((view, from, to, typed) => {
@@ -230,11 +241,12 @@ export function createNoteEditor({
       : [
           Prec.high(keymap.of(keys)),
           typedBox,
-          markdown({ base: markdownLanguage }),
+          pasting,
+          // Its own keys stay out: ours above say which of them, and how.
+          markdown({ base: markdownLanguage, addKeymap: false }),
           look(crossOut),
           looks,
           margin ? barInMargin : barInLine,
-          keymap.of(markdownKeymap),
         ],
     words ? placeholder(words) : [],
   ];
@@ -269,6 +281,8 @@ export function createNoteEditor({
         past.of(history()),
         keymap.of([...historyKeymap, ...defaultKeymap]),
         EditorView.lineWrapping,
+        // Each line by its own words (see look): Hebrew from the right.
+        EditorView.perLineTextDirection.of(true),
         EditorView.contentAttributes.of({
           spellcheck: 'true',
           autocorrect: 'on',

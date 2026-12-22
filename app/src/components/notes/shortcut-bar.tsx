@@ -1,4 +1,4 @@
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -15,6 +15,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { IconColors } from '@/constants/leaf-colors';
 import { Spacing, theme } from '@/constants/theme';
+import { keepFocus } from '@/utils/keep-focus';
 
 import { attach } from './attach';
 import {
@@ -180,6 +181,7 @@ function Entry({
       accessibilityLabel={label}
       onPress={onPress}
       focusable={false}
+      tabIndex={-1}
       // Side by side, they would reach into each other.
       hitSlop={{ top: Spacing.two, bottom: Spacing.two }}
       {...keepFocus}
@@ -200,13 +202,6 @@ function Entry({
     </Tap>
   );
 }
-
-/** On web a press takes the caret out of the note, unless it's told not to. */
-const keepFocus = Platform.select({
-  web: {
-    onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(),
-  },
-});
 
 /** A step up from theme.border, which is the tint itself. */
 const KEY_EDGE = '#4A4856';

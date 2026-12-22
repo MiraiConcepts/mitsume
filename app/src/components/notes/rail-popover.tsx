@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 import { useDismiss } from '@/hooks/use-dismiss';
+import { useModalFocus } from '@/hooks/use-modal-focus';
 
 import { RAIL } from './leaf-bar';
 
@@ -39,7 +40,9 @@ export function RailPopover({
   const [area, setArea] = useState<Room | null>(null);
   const [height, setHeight] = useState<number | null>(null);
 
+  const modal = useRef<View>(null);
   useDismiss(onClose);
+  useModalFocus(modal);
 
   const left = RAIL + insets.left + GAP;
   const highest = insets.top + GAP;
@@ -49,6 +52,7 @@ export function RailPopover({
   const border = 2 * StyleSheet.hairlineWidth;
   return (
     <View
+      ref={modal}
       style={styles.over}
       onLayout={(e) => setArea(e.nativeEvent.layout)}
       accessibilityViewIsModal
@@ -59,6 +63,7 @@ export function RailPopover({
         accessibilityLabel="Close"
         onPress={onClose}
         focusable={false}
+        tabIndex={-1}
         style={[StyleSheet.absoluteFill, dim && styles.dim]}
       />
       {area && (

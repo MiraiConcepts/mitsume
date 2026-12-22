@@ -573,7 +573,8 @@ describe('createNotesStore', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'one');
       const b = store.insertTextChunk(L, a, 'two');
-      expect(store.mergeChunkUp(L, b)).toEqual({ id: a, caret: 3 });
+      // After the line it is joined on: Backspace again takes that away.
+      expect(store.mergeChunkUp(L, b)).toMatchObject({ id: a, caret: 4 });
       expect(store.chunkOrder(L)).toEqual([a]);
       expect(textOf(store, a)).toBe('one\ntwo');
       expect(store.getItem(L, b)).toBeUndefined();
@@ -760,6 +761,34 @@ describe('createNotesStore', () => {
       expect(textOf(store, b)).toBe('two and more');
     });
 
+    it('takes a join back, its section and title too', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'one');
+      const b = store.splitChunk(L, a, 'one', 'two');
+      store.setSectionTitle(L, b, 'Title');
+      const before = rowsOf(store);
+      const { joined } = store.mergeChunkUp(L, b)!;
+      expect(rowsOf(store)).toEqual([[a]]);
+      expect(store.unmerge(L, joined)).toBe(true);
+      expect(rowsOf(store)).toEqual(before);
+      expect(textOf(store, a)).toBe('one');
+      expect(textOf(store, b)).toBe('two');
+      expect(store.sectionTitles(L).get(b)?.title).toBe('Title');
+      const again = store.mergeChunkUp(L, b)!;
+      store.typeChunk(L, a, 'one\ntwo!');
+      expect(store.unmerge(L, again.joined)).toBe(false);
+    });
+
+    it('leaves a divider in a block of code', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, '');
+      expect(store.typeChunk(L, a, '```\na\n---\nb\n```')).toBeNull();
+      expect(store.typeChunk(L, a, '```\na\n---')).toBeNull();
+      const b = store.typeChunk(L, a, '```\na\n---\n```\n---\nb');
+      expect(textOf(store, a)).toBe('```\na\n---\n```');
+      expect(textOf(store, b!)).toBe('b');
+    });
+
     it('takes a break back, unless a note changed since', () => {
       const store = setup();
       const a = store.insertTextChunk(L, null, 'one\n--');
@@ -846,7 +875,7 @@ describe('createNotesStore', () => {
       const b = store.insertTextChunk(L, a, 'b');
       const [photo] = store.addPhotos(L, a, [ingested()]);
       store.updateItem(L, photo, { hidden: true });
-      expect(store.mergeChunkUp(L, b)).toEqual({ id: a, caret: 1 });
+      expect(store.mergeChunkUp(L, b)).toMatchObject({ id: a, caret: 2 });
     });
 
     it('adds a canvas paste at the end of the notes', () => {

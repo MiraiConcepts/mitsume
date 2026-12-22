@@ -194,6 +194,11 @@ describe('breakAt', () => {
     expect(brk('|one')).toBe('---\none');
   });
 
+  it('comes after a block of code, never in it', () => {
+    expect(brk('```\na|\n```\nb')).toBe('```\na\n```\n---\nb');
+    expect(brk('```\na|')).toBe('```\na\n```\n---\n');
+  });
+
   it('is all there is in a blank note', () => {
     expect(brk('|')).toBe('---\n');
     expect(brk('\n|')).toBe('---\n');

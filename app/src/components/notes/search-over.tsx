@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 import { useDismiss } from '@/hooks/use-dismiss';
+import { useModalFocus } from '@/hooks/use-modal-focus';
 
 import type { Room } from './rail-popover';
 import type { ReactNode } from 'react';
@@ -26,10 +27,13 @@ export function SearchOver({
   children: (room: Room) => ReactNode;
 }) {
   const [area, setArea] = useState<Room | null>(null);
+  const modal = useRef<View>(null);
   useDismiss(onClose);
+  useModalFocus(modal);
   const top = area ? Math.round(area.height * DOWN) : 0;
   return (
     <View
+      ref={modal}
       style={styles.over}
       onLayout={(e) => setArea(e.nativeEvent.layout)}
       accessibilityViewIsModal
@@ -40,6 +44,7 @@ export function SearchOver({
         accessibilityLabel="Close"
         onPress={onClose}
         focusable={false}
+        tabIndex={-1}
         style={[StyleSheet.absoluteFill, styles.dim]}
       />
       {area && (

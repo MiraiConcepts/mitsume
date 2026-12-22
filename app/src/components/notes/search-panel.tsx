@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { AccentColor, FontFamily, Spacing, theme } from '@/constants/theme';
 import { findIn, wordsOf } from '@/notes/search';
 import { isFileItem, isTextItem } from '@/notes/types';
+import { isComposing } from '@/utils/keys';
 
 import type { Room } from './rail-popover';
 import type { Found } from '@/notes/search';
@@ -135,6 +136,7 @@ export function SearchPanel({
           onKeyPress={(e) => {
             const { key } = e.nativeEvent;
             if (key !== 'ArrowDown' && key !== 'ArrowUp') return;
+            if (isComposing(e.nativeEvent)) return;
             // Not also to the ends of what is typed.
             e.preventDefault();
             if (hits.length > 0) walk(key === 'ArrowDown' ? 1 : -1);

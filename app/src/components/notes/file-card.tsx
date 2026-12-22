@@ -39,6 +39,7 @@ export function FileRow({
       onPress={onPress}
       // Keyboard focus belongs to the note fields.
       focusable={false}
+      tabIndex={-1}
       style={({ pressed }) => [
         styles.row,
         {

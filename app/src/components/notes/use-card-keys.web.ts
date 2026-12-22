@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { isTextItem } from '@/notes/types';
+import { letterOf, modalOpen } from '@/utils/keys';
 
 import { isEditable } from './is-editable';
 
@@ -23,10 +24,10 @@ export function useCardKeys(
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
-      const key = e.key.toLowerCase();
+      const key = letterOf(e);
       if (key !== 'c' && key !== 's') return;
       if (key === 's') e.preventDefault();
-      if (isEditable(e.target)) return;
+      if (isEditable(e.target) || modalOpen()) return;
       const item = latest.current.selected();
       if (!item) return;
       e.preventDefault();

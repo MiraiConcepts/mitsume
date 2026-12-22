@@ -1,6 +1,6 @@
 # Typing and UI audit, 2026-12-22
 
-Audited tree: started on the uncommitted section-title work, finished on `85b4499` (v0.1.19). Batch 1 is fixed in the working tree, uncommitted (see its status); the rest is not.
+Audited tree: started on the uncommitted section-title work, finished on `85b4499` (v0.1.19). Batch 1 (`a91bae1`) and batch 2 are fixed (see their status); the rest is not.
 Five read-only audits on an empty notebook at `:9990`; the real notes were never opened.
 
 Marks: **[2x]** reproduced or run again by the lead. **[ok]** confirmed once by an audit (real keys, unit run or driver).
@@ -30,6 +30,12 @@ Status, 2026-12-22:
 13. **[phone]** Phone: a title may be lost when you tap another leaf without Enter. `section-head.tsx:46`.
 
 ## Batch 2: keys, focus and undo
+
+Status, 2026-12-22: all 16 fixed.
+- Retyped in the browser: 1 to 7, 9 and 11 to 15; of 10 only search, with a made-up composing key; of 16 only a Russian undo.
+- Unit tests: 1, 2, 4, 5, 6, 14, 15, 16 (the letters).
+- Not tried: 8 with a card selected on the canvas, a real input method, Ctrl+Y on the canvas, Esc while composing in a title or a card.
+- Left: taking away the break under a photo or link can't be undone (only joined text can). Android has no Tab, no undo and the old list rules (batch 5). Batch 3's item 7 is done here for the notes: lines read by their own direction.
 
 1. **[2x]** Second Backspace after a merge eats a letter of the note above. `mergeChunkUp` returns the caret before the newline (`store.ts:908`; two unit tests assert it).
 2. **[ok]** Merges can't be undone.

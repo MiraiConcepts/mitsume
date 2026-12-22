@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { AccentColor, FontFamily, Spacing, theme } from '@/constants/theme';
+import { isComposing } from '@/utils/keys';
 import { webCursor } from '@/utils/web-cursor';
 
 import type { TextStyle } from 'react-native';
@@ -27,6 +28,8 @@ export function SectionHead({
   top,
   fade,
   onTitle,
+  onWrite,
+  onDone,
 }: {
   title: string | undefined;
   /** The first section's: there is no break before it. */
@@ -34,6 +37,10 @@ export function SectionHead({
   /** How much of it is left to see, in a temporal leaf. */
   fade: number;
   onTitle: (title: string) => void;
+  /** Its field opens. */
+  onWrite: () => void;
+  /** Enter or Esc was pressed in it: the caret is to go somewhere. */
+  onDone: () => void;
 }) {
   const [writing, setWriting] = useState(false);
   const [written, setWritten] = useState('');
@@ -52,6 +59,7 @@ export function SectionHead({
   const write = () => {
     setWritten(title ?? '');
     setWriting(true);
+    onWrite();
   };
   const done = () => {
     setWriting(false);
@@ -76,10 +84,13 @@ export function SectionHead({
               unsaved.current = next;
             }}
             onBlur={done}
+            onSubmitEditing={onDone}
             onKeyPress={(e) => {
-              if (e.nativeEvent.key !== 'Escape') return;
+              const { key } = e.nativeEvent;
+              if (key !== 'Escape' || isComposing(e.nativeEvent)) return;
               unsaved.current = null;
               setWriting(false);
+              onDone();
             }}
             placeholder="Title"
             placeholderTextColor={theme.textSecondary}
@@ -98,6 +109,7 @@ export function SectionHead({
             accessibilityRole="button"
             accessibilityLabel={`Section title: ${title}`}
             focusable={false}
+            tabIndex={-1}
             onPress={write}
             style={[styles.named, webCursor('text')]}
           >
@@ -113,6 +125,7 @@ export function SectionHead({
       <Pressable
         accessibilityLabel="Give the section a title"
         focusable={false}
+        tabIndex={-1}
         onPress={write}
         style={[styles.hit, webCursor('text')]}
       >

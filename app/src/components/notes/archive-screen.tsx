@@ -40,7 +40,6 @@ export function ArchiveScreen({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  useDismiss(onClose);
   // Both say when there is something new to list.
   const cards = useYSnapshot<unknown>(store.archive);
   const leaves = useYSnapshot<unknown>(store.leaves);
@@ -51,6 +50,8 @@ export function ArchiveScreen({
   );
   // Asking whether to delete this one.
   const [asking, setAsking] = useState<string | null>(null);
+  // The question first, if there is one.
+  useDismiss(() => (asking === null ? onClose() : setAsking(null)));
 
   const putBack = (entry: Archived) => {
     if (entry.kind === 'leaf') {

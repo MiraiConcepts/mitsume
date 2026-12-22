@@ -1,9 +1,10 @@
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { Tap } from '@/components/tap';
 import { Spacing, theme } from '@/constants/theme';
 import { showBoxes, taskLines } from '@/notes/text-edit';
 import { useSettings } from '@/settings/settings';
+import { keepFocus } from '@/utils/keep-focus';
 
 import { TaskMark } from './task-mark';
 
@@ -68,6 +69,7 @@ export function TaskBoxes({
                 hover={false}
                 // The caret stays in the note.
                 focusable={false}
+                tabIndex={-1}
                 {...keepFocus}
                 onPress={() => onToggle(index)}
                 hitSlop={{ left: Spacing.three, right: Spacing.one }}
@@ -94,12 +96,6 @@ const unseen = {
   // As the field breaks its lines.
   textBreakStrategy: 'simple',
 } as const;
-
-const keepFocus = Platform.select({
-  web: {
-    onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(),
-  },
-});
 
 const styles = StyleSheet.create({
   over: {

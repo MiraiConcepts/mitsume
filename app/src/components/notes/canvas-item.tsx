@@ -34,6 +34,7 @@ import { toggleTask } from '@/notes/markdown';
 import { showBoxes } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useBlobUrl } from '@/notes/use-blob-url';
+import { isComposing } from '@/utils/keys';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CardMarkdown } from './card-markdown';
@@ -446,7 +447,8 @@ function CardEditor({
         onCaret={ignore}
         onContentHeight={onHeight}
         onKeyPress={(e) => {
-          if (e.nativeEvent.key === 'Escape') field.current?.blur();
+          if (e.nativeEvent.key === 'Escape' && !isComposing(e.nativeEvent))
+            field.current?.blur();
         }}
         multiline
         scrollEnabled={false}

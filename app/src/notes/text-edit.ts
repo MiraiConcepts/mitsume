@@ -139,14 +139,66 @@ export function toggleBoxes(
   };
 }
 
+type Code = {
+  from: number;
+  to: number;
+  /** What closes it, when that isn't there yet. */
+  open: string | null;
+};
+
+/** The blocks of code between ``` or ~~~, one left open to the very end. */
+function codeIn(text: string): Code[] {
+  const all: Code[] = [];
+  let at = 0;
+  for (const line of text.split('\n')) {
+    const last = all.at(-1);
+    const to = at + line.length;
+    if (last?.open) {
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+      if (close?.startsWith(last.open)) {
+        last.to = to;
+        last.open = null;
+      }
+    } else {
+      const open = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1];
+      if (open) all.push({ from: at, to: text.length, open });
+    }
+    at = to + 1;
+  }
+  return all;
+}
+
+/**
+ * The first line that is only `---` (the Markdown divider), with the line
+ * breaks around it: where a note is split. In a block of code it is code.
+ */
+export function findBreak(text: string): { from: number; to: number } | null {
+  if (!text.includes('---')) return null;
+  const code = codeIn(text);
+  for (const { index, 0: line } of text.matchAll(/^---[ \t]*$/gm)) {
+    if (code.some(({ from, to }) => from < index && index <= to)) continue;
+    const end = index + line.length;
+    return { from: Math.max(0, index - 1), to: Math.min(text.length, end + 1) };
+  }
+  return null;
+}
+
 /**
  * The note with a `---` line at the caret, for the store to split there. The
  * blank lines on either side go with the break, so none is left at the end of
  * one note or the start of the next. In a blank note it is all there is: the
- * note then starts a section itself.
+ * note then starts a section itself. In a block of code it goes under that.
  */
 export function breakAt(text: string, { start, end }: Selection): string {
   if (text.trim() === '') return '---\n';
+  const code = codeIn(text).find(
+    ({ from, to, open }) => from < start && (start < to || open !== null)
+  );
+  if (code) {
+    const closed = code.open === null ? text : `${text}\n${code.open}`;
+    const at = code.open === null ? code.to : closed.length;
+    return breakAt(closed, { start: at, end: at });
+  }
   const before = text.slice(0, start).replace(/(\n[ \t]*)+$/, '');
   const after = text.slice(end).replace(/^([ \t]*\n)+/, '');
   return `${before}${before ? '\n' : ''}---\n${after}`;

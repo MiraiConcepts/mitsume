@@ -64,6 +64,9 @@ class BulletWidget extends WidgetType {
   }
 }
 
+/** A line reads the way its own words do. */
+const OWN_WAY = Decoration.line({ attributes: { dir: 'auto' } });
+
 export type Looks = {
   all: Range<Decoration>[];
   /** What stands in for signs: the caret steps over it. */
@@ -225,6 +228,12 @@ export const look = (crossOut = true) =>
           view.visibleRanges,
           crossOut
         );
+        for (const { from, to } of view.visibleRanges)
+          for (let at = from; at <= to; ) {
+            const line = view.state.doc.lineAt(at);
+            all.push(OWN_WAY.range(line.from));
+            at = line.to + 1;
+          }
         this.decorations = Decoration.set(all, true);
         this.atomic = Decoration.set(atomic, true);
       }

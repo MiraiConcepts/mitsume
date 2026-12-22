@@ -136,6 +136,7 @@ export function CardBar({
         accessibilityRole="button"
         // Taken hold of, not pressed: the keys have no use for it.
         focusable={false}
+        tabIndex={-1}
         accessibilityLabel="Move"
         style={[styles.hold, under && styles.under, webCursor('move'), placed]}
         collapsable={false}

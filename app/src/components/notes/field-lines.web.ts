@@ -1,3 +1,5 @@
+import { Direction } from '@codemirror/view';
+
 import { NoteField } from '@/editor/field';
 
 import type { CaretLine } from './field-lines';
@@ -33,6 +35,14 @@ export function indexAt(
     x: view.contentDOM.getBoundingClientRect().left + x,
     y: (edge.top + edge.bottom) / 2,
   });
+}
+
+/** Whether the caret's line reads from right to left. */
+export function readsLeft(field: unknown): boolean {
+  const view = field instanceof NoteField ? field.view : null;
+  if (!view) return false;
+  const { head } = view.state.selection.main;
+  return view.textDirectionAt(head) === Direction.RTL;
 }
 
 /** Takes the caret out of whichever field has it. */

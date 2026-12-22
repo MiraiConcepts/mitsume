@@ -42,6 +42,7 @@ export function CardEnd({
       <Tap
         hover={false}
         focusable={false}
+        tabIndex={-1}
         onPress={onPress}
         style={styles.label}
       >

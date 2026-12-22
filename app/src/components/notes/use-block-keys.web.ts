@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import { isComposing, modalOpen } from '@/utils/keys';
+
 /**
  * Keys pressed while a block of the notes is selected, when no field has the
  * caret to take them. `onKey` says whether it handled one, which then goes no
@@ -19,7 +21,7 @@ export function useBlockKeys(
       // Focus anywhere else (a field, a button, a dialog) has the keys.
       const focused = document.activeElement;
       if (focused && focused !== document.body) return;
-      if (e.isComposing || !handler.current(e)) return;
+      if (modalOpen() || isComposing(e) || !handler.current(e)) return;
       e.preventDefault();
       e.stopPropagation();
     };

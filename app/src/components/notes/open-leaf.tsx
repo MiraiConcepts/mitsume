@@ -285,6 +285,19 @@ export function OpenLeaf({
       setAll(null);
     },
     onCopy: () => copySection(all?.ids ?? []),
+    onCut: (half) => {
+      const ids = all?.ids ?? [];
+      const text = store.notesText(leafId, ids);
+      // Every card of the canvas is more than you'd cut; photos can't be.
+      if (half === 'canvas' || !text) return flash(ids, 'no');
+      copyText(text).then(
+        () => {
+          archiveSection(ids);
+          setAll(null);
+        },
+        (error) => console.warn('mitsume: could not copy the text', error)
+      );
+    },
   });
 
   // Photos the canvas should show you, until it has.

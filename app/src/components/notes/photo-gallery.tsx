@@ -114,6 +114,7 @@ function Photo({
       onLongPress={onHold}
       // Keyboard focus belongs to the note fields.
       focusable={false}
+      tabIndex={-1}
     >
       <Image
         source={url ? { uri: url } : null}

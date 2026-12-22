@@ -8,6 +8,8 @@ export const indexAt = (
   _line: 'first' | 'last',
   _x: number
 ): number | null => null;
+/** Whether the caret's line reads from right to left. */
+export const readsLeft = (_field: unknown): boolean => false;
 export const blurField = (): void => {};
 export const reveal = (_view: unknown): void => {};
 /** Whether the window itself has the focus, not another one. */

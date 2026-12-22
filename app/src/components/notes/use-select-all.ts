@@ -8,6 +8,8 @@ export type SelectAll = {
   onSelect: (half: Half | null) => void;
   onDelete: (half: Half) => void;
   onCopy: (half: Half) => void;
+  /** Copies it and, once that worked, archives it. */
+  onCut: (half: Half) => void;
 };
 
 /** The notes' element, so a key or press in them can be told from others. */

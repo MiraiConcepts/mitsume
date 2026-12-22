@@ -4,3 +4,5 @@ import type { RefObject } from 'react';
 export function useUndoLast(
   _last: RefObject<{ undo: () => void } | null>
 ): void {}
+
+export function wroteNote(): void {}

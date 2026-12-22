@@ -22,9 +22,10 @@ import {
 } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
 import { toggleTask } from '@/notes/markdown';
-import { breakAt, rebase, textStart } from '@/notes/text-edit';
+import { breakAt, diffEdit, rebase, textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
+import { isComposing, letterOf } from '@/utils/keys';
 import { webCursor } from '@/utils/web-cursor';
 import { fadeOf, useTimeLeft } from '@/notes/use-time-left';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
@@ -36,6 +37,7 @@ import {
   blurField,
   caretLine,
   indexAt,
+  readsLeft,
   reveal,
   windowFocused,
 } from './field-lines';
@@ -58,9 +60,10 @@ import { TaskBoxes } from './task-boxes';
 import { useBlockKeys } from './use-block-keys';
 import { usePhotoSpot } from './use-photo-spot';
 import { usePasteLinks } from './use-paste-link';
+import { wroteNote } from './use-undo-last';
 
 import type { PlacePhotos } from './use-paste';
-import type { AddedLinks, Broken, NotesStore } from '@/notes/store';
+import type { AddedLinks, Broken, Joined, NotesStore } from '@/notes/store';
 import type {
   CanvasItem,
   CanvasItems,
@@ -329,10 +332,23 @@ export function Notepad({
   };
   // The last break typed, for the undo key to take back.
   const broken = useRef<Broken | null>(null);
+  // Likewise the last two notes joined.
+  const joined = useRef<Joined | null>(null);
+  /** Joins a note to the one above; the caret goes where they meet. */
+  const join = (id: string) => {
+    const done = store.mergeChunkUp(leafId, id);
+    if (!done) return;
+    joined.current = done.joined;
+    wroteNote();
+    pendingFocus.current = { id: done.id, caret: done.caret };
+  };
+  // The note that a `---` typed just now has opened.
+  const opened = useRef<string | null>(null);
   /** `base` is what the field had before, if that can be behind the note. */
   const onChange = (id: string, typed: string, base?: string) => {
     const old = textOf(id);
     const next = base === undefined ? typed : rebase(base, typed, old);
+    wroteNote();
     // A divider asked for again in a section with nothing in it yet takes
     // that section back: the same as Backspace there.
     if (
@@ -342,7 +358,7 @@ export function Notepad({
     ) {
       const prev = chunks[chunks.findIndex((c) => c.id === id) - 1];
       if (prev && isBlock(prev)) store.removeBreak(leafId, id);
-      else if (prev) pendingFocus.current = store.mergeChunkUp(leafId, id);
+      else if (prev) join(id);
       if (prev) return;
     }
     const split = store.typeChunk(leafId, id, next);
@@ -368,7 +384,16 @@ export function Notepad({
     }
     // It has the focus; with nothing in it the caret can't be elsewhere, and
     // moving it could cross what is being typed.
-    if (after) pendingFocus.current = { id: split, caret: 0 };
+    const { index, removed, inserted } = diffEdit(old, next);
+    const behind = next.length - index - inserted.length;
+    if (after)
+      pendingFocus.current = {
+        id: split,
+        // After all that was pasted, or where the break was typed.
+        caret: Math.max(0, after.length - behind),
+      };
+    // By its last dash, that is, and not by the key for one.
+    opened.current = removed === 0 && inserted === '-' ? split : null;
   };
   const onFieldChange = (key: string, raw: string, rawBase?: string) => {
     const { id, text } = rowKeys.read(key, raw);
@@ -485,24 +510,44 @@ export function Notepad({
       caretOf(e.target) ?? (id === null ? null : carets.current.get(id));
     const column = goalX.current;
     goalX.current = null;
-    // The field's own undo first; with nothing left in it, the break it
-    // started with.
+    const justOpened = id !== null && opened.current === id;
+    opened.current = null;
+    // The break was there with the third dash. Enter is only the habit of
+    // ending its line, which would leave a blank one.
     if (
+      justOpened &&
       Platform.OS === 'web' &&
-      key.toLowerCase() === 'z' &&
+      key === 'Enter' &&
+      caret?.start === 0 &&
+      caret.end === 0 &&
+      !(keys.shiftKey || keys.metaKey || keys.ctrlKey || keys.altKey)
+    )
+      return e.preventDefault();
+    const undoes =
+      Platform.OS === 'web' &&
+      letterOf({ key, code: keys.code }) === 'z' &&
       (keys.metaKey || keys.ctrlKey) &&
       !keys.shiftKey &&
-      !keys.altKey &&
-      broken.current?.to === id &&
-      !canUndoIn(e.target)
-    ) {
+      !keys.altKey;
+    // Nothing was written since two notes were joined, or it is undone.
+    if (undoes && joined.current?.from === id) {
+      const { card } = joined.current;
+      if (store.unmerge(leafId, joined.current)) {
+        joined.current = null;
+        pendingFocus.current = { id: card.id, caret: 0 };
+        return e.preventDefault();
+      }
+    }
+    // The field's own undo first; with nothing left in it, the break it
+    // started with.
+    if (undoes && broken.current?.to === id && !canUndoIn(e.target)) {
       const { from, was, after } = broken.current;
       if (store.unbreak(leafId, broken.current))
         pendingFocus.current = { id: from, caret: was.length - after.length };
       broken.current = null;
       return e.preventDefault();
     }
-    if (!caret || caret.start !== caret.end || keys.isComposing) return;
+    if (!caret || caret.start !== caret.end || isComposing(keys)) return;
     const index =
       id === null ? chunks.length : chunks.findIndex((c) => c.id === id);
     const item = chunks[index];
@@ -517,8 +562,7 @@ export function Notepad({
       if (key !== 'Backspace' || !atStart || !id) return;
       if (starts.has(id) && (inLink || isBlock(prev)))
         store.removeBreak(leafId, id);
-      else if (!inLink && prev && !isBlock(prev))
-        pendingFocus.current = store.mergeChunkUp(leafId, id);
+      else if (!inLink && prev && !isBlock(prev)) join(id);
       return;
     }
 
@@ -546,7 +590,7 @@ export function Notepad({
         }
         if (!id) return false;
         if (prev) {
-          pendingFocus.current = store.mergeChunkUp(leafId, id);
+          join(id);
           return true;
         }
         // A blank line above everything: there is nothing to join it to.
@@ -564,16 +608,16 @@ export function Notepad({
             store.dropBlankChunk(leafId, id);
             selectBlock(next.id);
           } else if (!inLink) {
+            join(next.id);
             pendingFocus.current = { id, caret: text.length };
-            store.mergeChunkUp(leafId, next.id);
           }
           return true;
         case 'ArrowLeft':
-          return (
-            caret.start <= textStart(text) && goTo(index - 1, 'below', null)
-          );
         case 'ArrowRight':
-          return atEnd && goTo(index + 1, 'above', null);
+          // Hebrew and Arabic go on to the left.
+          return (key === 'ArrowRight') !== readsLeft(e.target)
+            ? atEnd && goTo(index + 1, 'above', null)
+            : caret.start <= textStart(text) && goTo(index - 1, 'below', null);
         case 'ArrowUp':
         case 'ArrowDown': {
           const line = caretLine(e.target);
@@ -807,6 +851,7 @@ export function Notepad({
           onPress={focusEnd}
           // Keyboard focus belongs to the fields, not this filler.
           focusable={false}
+          tabIndex={-1}
         />
         {shown.map((item, index) => {
           const key =
@@ -843,6 +888,7 @@ export function Notepad({
               <Pressable
                 onPress={() => enterSection(index)}
                 focusable={false}
+                tabIndex={-1}
                 style={styles.behind}
               />
               {starts.has(item.id) ? (
@@ -851,6 +897,7 @@ export function Notepad({
                   <Pressable
                     onPress={() => enterSection(index - 1)}
                     focusable={false}
+                    tabIndex={-1}
                     style={styles.aboveLine}
                   />
                 </>
@@ -864,6 +911,14 @@ export function Notepad({
                   title={titles.get(item.id)?.title}
                   top={index === 0}
                   fade={fade}
+                  // Else Backspace would take what is still selected.
+                  onWrite={() => onSelect(null)}
+                  onDone={() => {
+                    // On Android the keyboard goes, as after any field.
+                    if (Platform.OS !== 'web') return;
+                    if (isBlock(item)) enterSection(index);
+                    else focusNote(item.id, textStart((item as TextItem).text));
+                  }}
                   onTitle={(title) => {
                     // Kept as the leaf closes, which can be as it goes.
                     if (store.leaves.has(leafId))

@@ -68,6 +68,7 @@ export function SelectionChrome({
           onPress={action.onPress}
           hover={false}
           focusable={false}
+          tabIndex={-1}
           hitSlop={Spacing.one}
           style={styles.action}
         >

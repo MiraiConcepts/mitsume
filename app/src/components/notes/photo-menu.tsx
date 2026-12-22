@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   Platform,
   Pressable,
@@ -9,6 +10,7 @@ import {
 import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 import { useDismiss } from '@/hooks/use-dismiss';
+import { useModalFocus } from '@/hooks/use-modal-focus';
 
 import { MENU_ROW, MENU_WIDTH, MenuRow } from './menu-row';
 
@@ -28,14 +30,17 @@ export function PhotoMenu({
   onClose: () => void;
 }) {
   const { width, height } = useWindowDimensions();
+  const modal = useRef<View>(null);
   useDismiss(onClose);
+  useModalFocus(modal);
   const tall = actions.length * MENU_ROW + 2 * Spacing.one;
   return (
-    <View style={[styles.over, inWindow]} aria-modal>
+    <View ref={modal} style={[styles.over, inWindow]} aria-modal>
       <Pressable
         accessibilityLabel="Close"
         onPress={onClose}
         focusable={false}
+        tabIndex={-1}
         style={StyleSheet.absoluteFill}
       />
       <ThemedView

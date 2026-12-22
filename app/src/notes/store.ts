@@ -25,7 +25,7 @@ import {
   makeRoom,
   placeBox,
 } from './section-boxes';
-import { diffEdit } from './text-edit';
+import { diffEdit, findBreak } from './text-edit';
 import { isTextItem } from './types';
 
 import type { Point, Rect, Size } from './canvas-math';
@@ -60,8 +60,6 @@ export const TEMPORAL_DAYS = 7;
 /** What a section of a temporal leaf has left (see timeLeft). */
 export type TimeLeft = { days: number; left: number; gone: boolean };
 
-/** A line that is only `---` splits a chunk there (the Markdown divider). */
-const SPLIT = /(^|\n)---[ \t]*(\n|$)/;
 export const DEFAULT_LEAF_ICON = 'book';
 
 /**
@@ -78,6 +76,17 @@ export type Broken = {
   was: string;
   before: string;
   after: string;
+};
+
+/** Two notes just joined: what they were, for them to be so again. */
+export type Joined = {
+  from: string;
+  was: string;
+  /** All of the one that went, and what it came right after. */
+  card: CanvasItem;
+  after: string;
+  /** How the first reads with it. */
+  now: string;
 };
 
 /** A row of the notes: one text chunk, or photos that follow each other. */
@@ -799,7 +808,7 @@ export function createNotesStore(doc: Y.Doc) {
     id: string,
     next: string
   ): string | null => {
-    let match = SPLIT.exec(next);
+    let match = findBreak(next);
     if (!match) {
       setChunkText(leafId, id, next);
       return null;
@@ -807,10 +816,10 @@ export function createNotesStore(doc: Y.Doc) {
     let current = id;
     let rest = next;
     while (match) {
-      const before = rest.slice(0, match.index);
-      rest = rest.slice(match.index + match[0].length);
+      const before = rest.slice(0, match.from);
+      rest = rest.slice(match.to);
       current = splitChunk(leafId, current, before, rest);
-      match = SPLIT.exec(rest);
+      match = findBreak(rest);
     }
     return current;
   };
@@ -903,32 +912,69 @@ export function createNotesStore(doc: Y.Doc) {
   /**
    * Backspace at the start of a text chunk: its text joins the end of the
    * text chunk above (on a new line) and its card goes. Returns that chunk
-   * and the caret position at the join, or null when the chunk above is an
-   * image or there is none.
+   * and the caret position where the joined text starts, and what takes it
+   * back (see unmerge); or null when the chunk above is an image or there is
+   * none.
    */
   const mergeChunkUp = (
     leafId: string,
     id: string
-  ): { id: string; caret: number } | null => {
+  ): { id: string; caret: number; joined: Joined } | null => {
     const order = noteOrder(leafId);
     const prevId = order[order.indexOf(id) - 1];
     const prev = prevId ? textOf(leafId, prevId) : null;
     const text = textOf(leafId, id);
     if (!prevId || !prev || !text) return null;
-    const caret = prev.length;
+    const was = prev.toString();
     const body = text.toString();
+    const line = was && body ? '\n' : '';
+    const all = chunkOrder(leafId);
+    const card = {
+      ...getItem(leafId, id)!,
+      section: sectionStarts(leafId).has(id),
+    };
+    const after = all[all.indexOf(id) - 1];
     doc.transact(
       () =>
         withRoom(leafId, (tidy) => {
-          if (body) prev.insert(caret, caret > 0 ? `\n${body}` : body);
+          if (body) prev.insert(was.length, line + body);
           touch(leafId, prevId);
           itemsMapFor(leafId).delete(id);
           unlist(leafId, id);
-          if (body && caret === 0) placeCard(leafId, prevId, tidy);
+          if (body && !was) placeCard(leafId, prevId, tidy);
         }),
       TYPING_ORIGIN
     );
-    return { id: prevId, caret };
+    return {
+      id: prevId,
+      caret: was.length + line.length,
+      joined: { from: prevId, was, card, after, now: was + line + body },
+    };
+  };
+
+  /**
+   * Takes back a join: two notes again, the second with its card, break and
+   * title. Says whether it could: not once the text has changed.
+   */
+  const unmerge = (leafId: string, joined: Joined): boolean => {
+    const { from, was, card, after, now } = joined;
+    const text = textOf(leafId, from);
+    if (
+      text?.toString() !== now ||
+      itemsMapFor(leafId).has(card.id) ||
+      !chunkOrder(leafId).includes(after)
+    )
+      return false;
+    doc.transact(
+      () =>
+        withRoom(leafId, () => {
+          applyText(text, was);
+          putItem(leafId, card);
+          listAfter(leafId, after, card.id);
+        }),
+      TYPING_ORIGIN
+    );
+    return true;
   };
 
   /**
@@ -1681,6 +1727,7 @@ export function createNotesStore(doc: Y.Doc) {
     setCardSize,
     splitChunk,
     mergeChunkUp,
+    unmerge,
     unbreak,
     dropBlankChunk,
     migrateNotepads,

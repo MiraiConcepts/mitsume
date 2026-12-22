@@ -4,6 +4,7 @@ import { ArchiveIcon, CopyIcon, MoveDownIcon } from '@/components/icons';
 import { Tap } from '@/components/tap';
 import { IconColors } from '@/constants/leaf-colors';
 import { Spacing, theme } from '@/constants/theme';
+import { keepFocus } from '@/utils/keep-focus';
 
 const ICON = 16;
 const HEIGHT = 24;
@@ -58,6 +59,8 @@ export function SectionTools({
             onPress={onPress}
             // Keyboard focus belongs to the note fields.
             focusable={false}
+            tabIndex={-1}
+            {...keepFocus}
             // Small for a finger, and there's room above and below.
             hitSlop={{ top: Spacing.two, bottom: Spacing.one }}
             style={[

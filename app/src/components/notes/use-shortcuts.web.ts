@@ -3,6 +3,7 @@ import { Linking } from 'react-native';
 
 import { fieldOf } from '@/editor/field';
 import { linkAt } from '@/notes/links';
+import { letterOf } from '@/utils/keys';
 
 import type { EditorHub } from './editor-hub';
 import type { PhotoAction } from './photo-actions';
@@ -34,7 +35,7 @@ export function useSearchKey(onSearch: () => void): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f') return;
+      if (!mod || e.shiftKey || e.altKey || letterOf(e) !== 'f') return;
       e.preventDefault();
       e.stopPropagation();
       onSearch();
@@ -63,7 +64,7 @@ export function useShortcuts(hub: EditorHub): void {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (!mod || e.shiftKey || e.altKey || !hub.typing()) return;
       const run =
-        e.key.toLowerCase() === 'k'
+        letterOf(e) === 'k'
           ? hub.toggleBox
           : e.key === 'Enter'
             ? hub.insertBreak
