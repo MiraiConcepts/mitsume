@@ -21,6 +21,7 @@ import {
   theme,
 } from '@/constants/theme';
 import { soleLink } from '@/notes/links';
+import { askAt, askEntered, askOf, withoutAsk } from '@/notes/picture-ask';
 import { toggleTask } from '@/notes/markdown';
 import { breakAt, diffEdit, rebase, textStart } from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
@@ -150,6 +151,7 @@ export function Notepad({
   onEnter,
   onArchive,
   photosAfter,
+  onFindPictures,
   onAddLinks,
   onCopySection,
   onCopyPhoto,
@@ -173,6 +175,8 @@ export function Notepad({
   onArchive: (id: string) => void;
   /** Places photos pasted into the notes after this chunk (null = the top). */
   photosAfter: (id: string | null) => PlacePhotos;
+  /** A line asked for pictures of something: the one picked goes to `place`. */
+  onFindPictures: (words: string, place: PlacePhotos) => void;
   /** Makes each pasted link a chunk of its own (see addLinks in the store). */
   onAddLinks: (id: string | null, caret: number, links: string[]) => AddedLinks;
   /** With the ids of all its chunks. */
@@ -342,6 +346,24 @@ export function Notepad({
     wroteNote();
     pendingFocus.current = { id: done.id, caret: done.caret };
   };
+  /** Lets you pick a picture to go where the note has `/words`. */
+  const findPictures = (id: string, words: string) =>
+    onFindPictures(words, (images) => {
+      const text = textOf(id);
+      const left = withoutAsk(text, words);
+      const field = fields.current.get(id);
+      if (left && field)
+        applyEdit(
+          field,
+          text,
+          { text: left.text, start: left.at, end: left.at },
+          (next) => {
+            wroteNote();
+            store.typeChunk(leafId, id, next);
+          }
+        );
+      photosAfter(id)(images);
+    });
   // The note that a `---` typed just now has opened.
   const opened = useRef<string | null>(null);
   /** `base` is what the field had before, if that can be behind the note. */
@@ -362,7 +384,15 @@ export function Notepad({
       if (prev) return;
     }
     const split = store.typeChunk(leafId, id, next);
-    if (!split) return;
+    if (!split) {
+      // Android's field has Enter in it by now; on web see onKeyPress.
+      if (Platform.OS === 'web') return;
+      const { index, removed, inserted } = diffEdit(old, next);
+      const words =
+        removed === 0 && inserted === '\n' ? askEntered(next, index) : null;
+      if (words) findPictures(id, words);
+      return;
+    }
     // The field goes on with what came after the break.
     const after = textOf(split);
     const web = Platform.OS === 'web';
@@ -548,6 +578,18 @@ export function Notepad({
       return e.preventDefault();
     }
     if (!caret || caret.start !== caret.end || isComposing(keys)) return;
+    if (
+      Platform.OS === 'web' &&
+      id !== null &&
+      key === 'Enter' &&
+      !(keys.shiftKey || keys.metaKey || keys.ctrlKey || keys.altKey)
+    ) {
+      const words = askAt(textOf(id), caret.start);
+      if (words) {
+        findPictures(id, words);
+        return e.preventDefault();
+      }
+    }
     const index =
       id === null ? chunks.length : chunks.findIndex((c) => c.id === id);
     const item = chunks[index];
@@ -1085,6 +1127,10 @@ function TextChunk({
   onBlur: () => void;
 }) {
   const link = useMemo(() => soleLink(item.text), [item.text]);
+  const asks = useMemo(
+    () => item.text.split('\n').map(askOf).find(Boolean),
+    [item.text]
+  );
   const field = useRef<TextInput>(null);
   const { fontScale } = useWindowDimensions();
   // Android gives an empty last line the font's own height, less than the line
@@ -1150,6 +1196,11 @@ function TextChunk({
           />
         )}
       </View>
+      {asks && (
+        <ThemedText type="small" themeColor="textSecondary">
+          Enter to find pictures of “{asks}”
+        </ThemedText>
+      )}
       {link && selected ? <SelectedEdge /> : null}
     </View>
   );

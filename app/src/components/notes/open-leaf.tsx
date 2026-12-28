@@ -18,6 +18,8 @@ import { flash } from '@/utils/flash';
 import { CanvasView } from './canvas-view';
 import { DIVIDER, Notepad } from './notepad';
 import { PhotoViewer } from './photo-viewer';
+import { PicturePicker } from './picture-picker';
+import { SearchOver } from './search-over';
 import { actionsFor } from './photo-actions';
 import { PhotoMenu } from './photo-menu';
 import { useCardKeys } from './use-card-keys';
@@ -328,6 +330,16 @@ export function OpenLeaf({
     )
   );
 
+  // SPIKE: what a `/crocs` line asks pictures of, and where one goes.
+  const [asking, setAsking] = useState<{
+    words: string;
+    place: PlacePhotos;
+  } | null>(null);
+  const findPictures = useCallback((words: string, place: PlacePhotos) => {
+    if (Platform.OS !== 'web') Keyboard.dismiss();
+    setAsking({ words, place });
+  }, []);
+
   const addLinks = useCallback(
     (id: string | null, caret: number, links: string[]) =>
       step(() => store.addLinks(leafId, id, caret, links)),
@@ -415,6 +427,7 @@ export function OpenLeaf({
           onEnter={enterNote}
           onArchive={archiveCard}
           photosAfter={photosAfter}
+          onFindPictures={findPictures}
           onAddLinks={addLinks}
           onCopySection={copySection}
           onCopyPhoto={copyPhoto}
@@ -469,6 +482,20 @@ export function OpenLeaf({
           onArchive={archiveCard}
           onClose={closeViewer}
         />
+      )}
+      {asking && (
+        <SearchOver onClose={() => setAsking(null)}>
+          {(room) => (
+            <PicturePicker
+              room={room}
+              words={asking.words}
+              onPick={(picture) => {
+                asking.place([picture]);
+                setAsking(null);
+              }}
+            />
+          )}
+        </SearchOver>
       )}
       {menu && (
         <PhotoMenu
