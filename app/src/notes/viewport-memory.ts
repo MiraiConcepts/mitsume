@@ -1,16 +1,14 @@
 import type { Camera } from './canvas-math';
 
 /**
- * Per-canvas viewport (pan+zoom, and whether you've pinned it) and the
- * last-active leaf id, in localStorage.
+ * Per-canvas viewport (pan+zoom, and whether you've pinned it), in
+ * localStorage.
  * Device-local state on purpose — it would be noise in the synced doc.
  * Native has no localStorage; everything degrades to no-ops there (V1).
  */
 
 const cameraKey = (canvasId: string) => `mitsume-notes:viewport:${canvasId}`;
 const pinnedKey = (canvasId: string) => `mitsume-notes:pinned:${canvasId}`;
-// Key predates leaves; kept so the last-open leaf survives the rename.
-const ACTIVE_KEY = 'mitsume-notes:active-canvas';
 const SAVE_DEBOUNCE_MS = 300;
 
 const storage = (): Storage | null =>
@@ -92,18 +90,6 @@ export function savePinned(canvasId: string, pinned: boolean): void {
   try {
     if (pinned) storage()?.setItem(pinnedKey(canvasId), '1');
     else storage()?.removeItem(pinnedKey(canvasId));
-  } catch {
-    // best-effort
-  }
-}
-
-export function loadActiveLeaf(): string | null {
-  return storage()?.getItem(ACTIVE_KEY) ?? null;
-}
-
-export function saveActiveLeaf(leafId: string): void {
-  try {
-    storage()?.setItem(ACTIVE_KEY, leafId);
   } catch {
     // best-effort
   }

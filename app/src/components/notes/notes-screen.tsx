@@ -17,6 +17,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useKeyboardHeight } from '@/hooks/use-keyboard-height';
 import { leaveFocus } from '@/hooks/use-modal-focus';
+import { loadActiveLeaf, saveActiveLeaf } from '@/notes/active-leaf';
 import { requestDurableStorage } from '@/notes/blob-cache';
 import { primeBlobs } from '@/notes/blob-source';
 import { deleteLeafWithBlobs } from '@/notes/delete-item';
@@ -27,11 +28,7 @@ import { startUploader } from '@/notes/uploader';
 import { useOffline } from '@/notes/use-offline';
 import { useSharedIn } from '@/notes/use-shared-in';
 import { useYSnapshot } from '@/notes/use-y-snapshot';
-import {
-  forgetCamera,
-  loadActiveLeaf,
-  saveActiveLeaf,
-} from '@/notes/viewport-memory';
+import { forgetCamera } from '@/notes/viewport-memory';
 
 import { attachPending } from './attach';
 import { ArchiveScreen } from './archive-screen';
