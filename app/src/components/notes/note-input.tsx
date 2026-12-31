@@ -14,6 +14,7 @@ import { useEditorHub } from './editor-hub';
 import { caretOf, setCaret } from './field-caret';
 import { NativeNote } from './native-note';
 
+import type { LeafUndo } from '@/notes/leaf-undo';
 import type { Selection } from '@/notes/text-edit';
 import type { Ref } from 'react';
 import type { TextInputProps } from 'react-native';
@@ -27,10 +28,15 @@ import type { TextInputProps } from 'react-native';
  */
 export function NoteInput({
   native,
+  undo: _undo,
+  noteId: _noteId,
   ...props
 }: Parameters<typeof PlainInput>[0] & {
   /** In Android's own field, with the Markdown drawn (see NativeNote). */
   native?: boolean;
+  /** For the web's editor (note-input.web.tsx). */
+  undo?: LeafUndo;
+  noteId?: string | null;
 }) {
   return native ? <NativeNote {...props} /> : <PlainInput {...props} />;
 }

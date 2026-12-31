@@ -1,5 +1,6 @@
 import { GRID, overlaps } from './canvas-math';
 import {
+  arrangeCards,
   arrangeSections,
   boxAround,
   isTidy,
@@ -7,12 +8,54 @@ import {
   placeBox,
 } from './section-boxes';
 
-/** Between two sections. */
-/** Beside it, and over or under it. */
+/** Between two sections: beside one, and over or under it with its bar. */
 const GAP = GRID;
-const GAP_DOWN = (3 * GRID) / 2;
+const GAP_DOWN = GRID + GAP;
 
 const box = (x: number, y: number, w = 320, h = 320) => ({ x, y, w, h });
+
+describe('arrangeCards', () => {
+  const note = (h = 64, w = 192) => ({ w, h, words: true });
+  const link = { w: 192, h: 192, words: false };
+  const photo = { w: 192, h: 128, words: false };
+
+  it('has the notes as one list, and links and photos beside it', () => {
+    // A note, its link, a note, its link, four more lines and a photo.
+    const cards = [note(), link, note(), link, note(192, 224), photo];
+    const rects = arrangeCards(cards);
+    expect(rects.map(({ x, y }) => [x, y])).toEqual([
+      [0, 0],
+      [240, 0],
+      [0, 64],
+      [240, 208],
+      [0, 128],
+      [240, 416],
+    ]);
+  });
+
+  it('puts many photos in more columns, all of them clear of the list', () => {
+    const cards = [note(320), ...Array.from({ length: 8 }, () => photo)];
+    const [list, ...photos] = arrangeCards(cards);
+    expect(new Set(photos.map(({ x }) => x)).size).toBeGreaterThan(1);
+    for (const { x } of photos) expect(x).toBeGreaterThanOrEqual(list.w + 16);
+    expect(isTidy([list, ...photos])).toBe(true);
+  });
+
+  it('has notes alone in one column, and photos alone in a block', () => {
+    expect(arrangeCards([note(), note(), note()])).toEqual([
+      { x: 0, y: 0, w: 192, h: 64 },
+      { x: 0, y: 64, w: 192, h: 64 },
+      { x: 0, y: 128, w: 192, h: 64 },
+    ]);
+    const four = arrangeCards([link, link, link, link]);
+    expect(four.map(({ x, y }) => [x, y])).toEqual([
+      [0, 0],
+      [208, 0],
+      [0, 208],
+      [208, 208],
+    ]);
+  });
+});
 
 describe('makeRoom', () => {
   it('shoves along the boxes in the way of one that grew, and no others', () => {
@@ -71,11 +114,10 @@ describe('makeRoom, apart', () => {
 });
 
 describe('arrangeSections', () => {
-  it('puts sections in even columns, each with its note over its photo', () => {
-    const photos = [130, 0, 160, 0, 0, 256, 0, 192, 88, 0];
-    const sections = photos.map((h, i) => [
-      ...(h ? [{ id: `photo-${i}`, w: 192, h, words: false }] : []),
-      { id: `note-${i}`, w: 192, h: 43, words: true },
+  it('puts sections in even columns, with no holes', () => {
+    const heights = [130, 43, 160, 43, 43, 256, 43, 192, 88, 43];
+    const sections = heights.map((h, i) => [
+      { id: `note-${i}`, w: 192, h, words: true },
     ]);
     const places = arrangeSections(
       sections.map((cards) => ({
@@ -89,11 +131,10 @@ describe('arrangeSections', () => {
     );
     expect(isTidy(boxes)).toBe(true);
     for (const { x, w } of boxes) {
-      expect(w).toBe(256);
-      expect((x - boxes[0].x) % (256 + GAP)).toBe(0);
+      // As much at the right as at the left.
+      expect(w).toBe(192 + 2 * 22);
+      expect((x - boxes[0].x) % (236 + GAP)).toBe(0);
     }
-    expect(places.get('photo-0')!.x).toBe(places.get('note-0')!.x);
-    expect(places.get('photo-0')!.y - places.get('note-0')!.y).toBe(59);
     // No holes: in a column each starts right under the one before it.
     for (const column of new Set(boxes.map(({ x }) => x))) {
       const down = boxes.filter(({ x }) => x === column);
@@ -148,5 +189,30 @@ describe('placeBox', () => {
     const next = placeBox({ w: 624, h: 272 }, row);
     expect(next.x).toBe(0);
     expect(next.y).toBeGreaterThanOrEqual(272);
+  });
+});
+
+describe('arrangeSections, in a window', () => {
+  const sections = Array.from({ length: 9 }, (_, i) => ({
+    cards: [{ id: `note-${i}`, x: 0, y: 0, w: 192, h: 64, words: true }],
+    keep: false,
+  }));
+  const boxesIn = (room: number) => {
+    const places = arrangeSections(sections, room);
+    return sections.map(
+      ({ cards: [card] }) => boxAround([{ ...card, ...places.get(card.id)! }])!
+    );
+  };
+
+  it('fills it across, and goes on downwards', () => {
+    for (const [room, columns] of [
+      [3 * 236 + 2 * GAP, 3],
+      [3 * 236 + 2 * GAP - 1, 2],
+      [100, 1],
+    ]) {
+      const boxes = boxesIn(room);
+      expect(isTidy(boxes)).toBe(true);
+      expect(new Set(boxes.map(({ x }) => x)).size).toBe(columns);
+    }
   });
 });

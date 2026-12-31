@@ -5,6 +5,8 @@ import { Tap } from '@/components/tap';
 import { ThemedText } from '@/components/themed-text';
 import { AccentColor, OnAccentColor, Spacing } from '@/constants/theme';
 
+import { BAR_LAP } from './card-bar';
+
 import type { Rect } from '@/notes/canvas-math';
 import type { SettleRect } from './settle';
 import type { SharedValue } from 'react-native-reanimated';
@@ -30,7 +32,7 @@ export function SelectionChrome({
 }: {
   rect: Rect;
   /** Drawn this much larger: around its section's box, when alone in it. */
-  outset?: { x: number; y: number; dot: number };
+  outset?: { x: number; y: number; under: number };
   settling: boolean;
   settle: SettleRect;
   tx: SharedValue<number>;
@@ -47,13 +49,12 @@ export function SelectionChrome({
     const h = settling ? settle.h.value : rect.h;
     const ox = outset?.x ?? 0;
     const oy = outset?.y ?? 0;
-    // As its box is (see boxAround): made up to the next dot.
-    const dot = outset?.dot;
-    const wide = dot ? Math.ceil(w / dot) * dot : w;
-    const high = dot ? Math.ceil(h / dot) * dot : h;
+    // As its box is (see boxAround): whole.
+    const wide = outset ? Math.ceil(w - 1e-6) : w;
+    const high = outset ? Math.ceil(h - 1e-6) : h;
     return {
       width: (wide + 2 * ox) * z + 2 * BORDER_WIDTH,
-      height: (high + 2 * oy) * z + 2 * BORDER_WIDTH,
+      height: (high + oy + (outset?.under ?? 0)) * z + 2 * BORDER_WIDTH,
       transform: [
         { translateX: (x - ox) * z + tx.value - BORDER_WIDTH },
         { translateY: (y - oy) * z + ty.value - BORDER_WIDTH },
@@ -61,21 +62,33 @@ export function SelectionChrome({
     };
   });
 
+  // Around a section's box: under the bar, which is over the top of it.
+  const boxed = outset !== undefined;
+  const clear = useAnimatedStyle(() => ({
+    top: Spacing.two + (boxed ? BAR_LAP * zoom.value : 0),
+  }));
+
   return (
     <Animated.View style={[styles.chrome, animated]} pointerEvents="box-none">
       {action && (
-        <Tap
-          onPress={action.onPress}
-          hover={false}
-          focusable={false}
-          tabIndex={-1}
-          hitSlop={Spacing.one}
-          style={styles.action}
-        >
-          <ThemedText type="small" numberOfLines={1} style={styles.actionLabel}>
-            {action.label}
-          </ThemedText>
-        </Tap>
+        <Animated.View style={[styles.corner, clear]}>
+          <Tap
+            onPress={action.onPress}
+            hover={false}
+            focusable={false}
+            tabIndex={-1}
+            hitSlop={Spacing.one}
+            style={styles.action}
+          >
+            <ThemedText
+              type="small"
+              numberOfLines={1}
+              style={styles.actionLabel}
+            >
+              {action.label}
+            </ThemedText>
+          </Tap>
+        </Animated.View>
       )}
     </Animated.View>
   );
@@ -92,10 +105,11 @@ const styles = StyleSheet.create({
     zIndex: 1_000_000,
   },
   // Inside the border: Android gives no touches to what sticks out.
-  action: {
+  corner: {
     position: 'absolute',
-    top: Spacing.two,
     left: Spacing.two,
+  },
+  action: {
     paddingHorizontal: Spacing.two,
     paddingVertical: Spacing.half,
     borderRadius: Spacing.one,

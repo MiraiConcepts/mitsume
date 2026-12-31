@@ -69,8 +69,8 @@ export function FileCard({
 }) {
   return (
     <ThemedView
-      type="backgroundElement"
-      style={[styles.row, styles.card, { borderColor: theme.border }]}
+      type="card"
+      style={[styles.row, styles.card, { borderColor: theme.cardEdge }]}
     >
       <View style={styles.icon}>
         <FileIcon size={28} color={theme.textSecondary} />

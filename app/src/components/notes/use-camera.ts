@@ -16,7 +16,9 @@ import {
 } from 'react-native-reanimated';
 
 import {
+  ZOOM_MIN,
   clampZoom,
+  keptZooming,
   projectDecay,
   zoomPercent as percentOf,
 } from '@/notes/canvas-math';
@@ -90,8 +92,9 @@ export type CameraApi = {
   /**
    * What is on the canvas and how large the window is: a pan never cuts
    * off what would fit, nor leaves what doesn't. Null with nothing on it.
+   * Zooming out goes no further than `floor`, where all of it is in sight.
    */
-  setReach: (content: Rect | null, viewport: Size) => void;
+  setReach: (content: Rect | null, viewport: Size, floor: number) => void;
   /** Direct anchored zoom (trackpad/touch pinch — continuous input). */
   pinchAt: (anchor: Point, scaleChange: number) => void;
   /** Animated anchored zoom by a factor (mouse-wheel ticks compound). */
@@ -140,6 +143,7 @@ export function useCamera(
   const anchorX = useSharedValue(0);
   const anchorY = useSharedValue(0);
   const reach = useSharedValue<Reach | null>(null);
+  const floor = useSharedValue(ZOOM_MIN);
   // On its way to a card it was sent to (see flyTo): that may be at the edge
   // of all there is, and is brought to the middle all the same.
   const flying = useSharedValue(false);
@@ -156,8 +160,20 @@ export function useCamera(
       const y = anchorY.value - (anchorY.value - ty.value) * r;
       // Zooming out about a far corner would leave nothing in sight either.
       const all = flying.value ? null : reach.value;
-      tx.value = all ? kept(tx.value, x, z, all.x0, all.x1, all.w) : x;
-      ty.value = all ? kept(ty.value, y, z, all.y0, all.y1, all.h, FOOT) : y;
+      tx.value = all
+        ? keptZooming(
+            { from: tx.value, to: x, was: prev, zoom: z },
+            { lo: all.x0, hi: all.x1, span: all.w, near: EDGE, end: EDGE },
+            floor.value
+          )
+        : x;
+      ty.value = all
+        ? keptZooming(
+            { from: ty.value, to: y, was: prev, zoom: z },
+            { lo: all.y0, hi: all.y1, span: all.h, near: EDGE, end: FOOT },
+            floor.value
+          )
+        : y;
     }
   );
 
@@ -188,6 +204,9 @@ export function useCamera(
     const clearGlideTarget = () => {
       glideTarget = null;
     };
+    // Already further out than all of it, it may stay there, but go no further.
+    const within = (target: number) =>
+      Math.max(Math.min(floor.value, zoom.value), clampZoom(target));
     const landed = () => {
       flying.value = false;
     };
@@ -197,7 +216,7 @@ export function useCamera(
       cancelAnimation(ty);
       anchorX.value = anchor.x;
       anchorY.value = anchor.y;
-      glideTarget = clampZoom(target);
+      glideTarget = within(target);
       zoom.value = withTiming(
         glideTarget,
         { duration: GLIDE_MS, easing: easeOut },
@@ -256,7 +275,8 @@ export function useCamera(
           clamp: all ? between(y, all.y0, all.y1, all.h, FOOT) : undefined,
         });
       },
-      setReach: (content, viewport) => {
+      setReach: (content, viewport, least) => {
+        floor.value = least;
         reach.value = content && {
           x0: content.x,
           x1: content.x + content.w,
@@ -273,7 +293,7 @@ export function useCamera(
         glideTarget = null;
         anchorX.value = anchor.x;
         anchorY.value = anchor.y;
-        zoom.value = clampZoom(zoom.value * scaleChange);
+        zoom.value = within(zoom.value * scaleChange);
       },
       glideZoomBy: (anchor, factor) => {
         startGlide(anchor, (glideTarget ?? zoom.value) * factor);

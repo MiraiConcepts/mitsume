@@ -9,26 +9,31 @@ import {
 
 import type { Point, Rect, Size } from './canvas-math';
 
-/** The canvas's dots are this far apart: a box's edges are all on them. */
+/** The canvas's dots are this far apart. */
 const DOT = GRID / 2;
 /** Between a section's top or bottom edge and its cards: two dots. */
 const PAD = 2 * DOT;
-/** At its sides more: words reach a card's own edge. */
-const SIDE = GRID;
+/** At either side; at the left that is where the title and the words start.
+ * Under its cards too: that is what is seen over them, the bar being over
+ * the top of the box. */
+const SIDE = 22;
 export const CARD_GAP = GRID / 2;
 /**
- * Between sections: a square beside one, and over it room for its bar (see
- * CardBar, which is 32 tall) and a dot more.
+ * Between sections you see a square, every way: over one there is also its bar
+ * (see BAR_RISE, 32), so one that stands higher needs more here. Whole squares,
+ * as zoomed out only every other dot is there to line up with.
  */
-export const BOX_GAP: Point = { x: GRID, y: GRID + DOT };
+export const BOX_GAP: Point = { x: GRID, y: 2 * GRID };
 const each = (gap: number | Point): Point =>
   typeof gap === 'number' ? { x: gap, y: gap } : gap;
 
 /**
- * How far a section's box reaches beyond its cards: `dot` is what their
- * width and height are made up to first, so that its far edges are on dots.
+ * How far a section's box reaches beyond its cards, the same at both sides
+ * and over and under them. Its far edges are where that puts them, on a dot
+ * or not: made up to the next one, there was more room at the right and
+ * under than at the left and over.
  */
-export const BOX_PAD = { x: SIDE, y: PAD, dot: DOT } as const;
+export const BOX_PAD = { x: SIDE, y: PAD, under: SIDE } as const;
 
 /**
  * Up to the next dot. A length that is on one but for the last decimals, as
@@ -46,8 +51,8 @@ export const boxAround = (cards: readonly Rect[]): Rect | null => {
     all && {
       x: all.x - SIDE,
       y: all.y - PAD,
-      w: onDot(all.w) + 2 * SIDE,
-      h: onDot(all.h) + 2 * PAD,
+      w: Math.ceil(all.w - 1e-6) + 2 * SIDE,
+      h: Math.ceil(all.h - 1e-6) + PAD + SIDE,
     }
   );
 };
@@ -139,25 +144,55 @@ export const makeRoom = (
   return next;
 };
 
-/** A card to lay out; `words` for a note or a link, not a photo or the like. */
+/** A card to lay out; `words` for a note, not a link, a photo or the like. */
 export type Sized = Size & { words: boolean };
 
 /** More columns than this are never needed to come out square. */
 const MOST_COLUMNS = 12;
 
+/** Less for a block that is square, but not by leaving much of it empty. */
+const costOf = ({ w, h }: Size): number => Math.max(w, h) + Math.sqrt(w * h);
+
 /**
- * Lays out things in columns of one width, each going to the highest place
- * there is, left first: in as many columns as come out square and full. Wide ones
- * take up more than one. Those from `from` on start below all before them.
+ * Lays out things in this many columns of one width, each going to the highest
+ * place there is, left first. Wide ones take up more than one.
  */
 const inColumns = (
   sizes: readonly Size[],
-  width: number,
-  gap: number,
-  from = 0
+  spans: readonly number[],
+  columns: number
 ): Rect[] => {
-  const spans = sizes.map(({ w }) =>
-    Math.max(1, Math.ceil((w + gap) / (width + gap)))
+  const ends = Array.from({ length: columns }, () => 0);
+  return sizes.map(({ w, h }, i) => {
+    let at = 0;
+    let y = Infinity;
+    for (let column = 0; column + spans[i] <= columns; column += 1) {
+      const top = Math.max(...ends.slice(column, column + spans[i]));
+      if (top < y) [at, y] = [column, top];
+    }
+    ends.fill(y + Math.ceil(h) + CARD_GAP, at, at + spans[i]);
+    return { x: at * (SLOT + CARD_GAP), y, w, h };
+  });
+};
+
+/**
+ * A section as one card: its notes under each other as one list, with nothing
+ * between them, and beside that its links, photos and files, both in their
+ * order. Those are in as many columns as have it all come out square and full.
+ */
+export const arrangeCards = (cards: readonly Sized[]): Rect[] => {
+  let down = 0;
+  const notes: Rect[] = [];
+  for (const { w, h } of cards.filter(({ words }) => words)) {
+    notes.push({ x: 0, y: down, w, h });
+    down += Math.ceil(h);
+  }
+  const list = boundsOf(notes);
+  const beside = list ? onDot(list.w) + CARD_GAP : 0;
+
+  const media = cards.filter(({ words }) => !words);
+  const spans = media.map(({ w }) =>
+    Math.max(1, Math.ceil((w + CARD_GAP) / (SLOT + CARD_GAP)))
   );
   const fewest = Math.max(1, ...spans);
   const most = Math.max(
@@ -170,39 +205,16 @@ const inColumns = (
   let best: Rect[] = [];
   let least = Infinity;
   for (let columns = fewest; columns <= most; columns += 1) {
-    const ends = Array.from({ length: columns }, () => 0);
-    const rects = sizes.map(({ w, h }, i): Rect => {
-      if (i === from) ends.fill(Math.max(...ends));
-      let at = 0;
-      let y = Infinity;
-      for (let column = 0; column + spans[i] <= columns; column += 1) {
-        const top = Math.max(...ends.slice(column, column + spans[i]));
-        if (top < y) [at, y] = [column, top];
-      }
-      ends.fill(y + Math.ceil(h) + gap, at, at + spans[i]);
-      return { x: at * (width + gap), y, w, h };
-    });
-    const all = boundsOf(rects);
-    // Square, but not by leaving much of it empty.
-    const cost = all ? Math.max(all.w, all.h) + Math.sqrt(all.w * all.h) : 0;
+    const rects = inColumns(media, spans, columns).map((rect) => ({
+      ...rect,
+      x: rect.x + beside,
+    }));
+    const all = boundsOf([...notes, ...rects]);
+    const cost = all ? costOf(all) : 0;
     if (cost < least) [best, least] = [rects, cost];
   }
-  return best;
-};
-
-/** A section as one card: its notes, and under them its photos. */
-export const arrangeCards = (cards: readonly Sized[]): Rect[] => {
-  const order = [
-    ...cards.filter(({ words }) => words),
-    ...cards.filter(({ words }) => !words),
-  ];
-  const rects = inColumns(
-    order,
-    SLOT,
-    CARD_GAP,
-    order.findIndex(({ words }) => !words)
-  );
-  return cards.map((card) => rects[order.indexOf(card)]);
+  let [note, other] = [0, 0];
+  return cards.map(({ words }) => (words ? notes[note++] : best[other++]));
 };
 
 /** Whether a section's cards are just as arrangeCards puts them. */
@@ -235,8 +247,14 @@ export type ToArrange = {
  * the widths tried (each one the first few side by side) the one is kept
  * whose block comes out nearest `wide` times as wide as tall, and full.
  * Columns of one width left a wide box much further from the next than `gap`.
+ * With `room` that is the width, however tall it gets.
  */
-const packed = (sizes: readonly Size[], gap: Point, wide: number): Rect[] => {
+const packed = (
+  sizes: readonly Size[],
+  gap: Point,
+  wide: number,
+  room?: number
+): Rect[] => {
   const within = (most: number): Rect[] => {
     const rects: Rect[] = [];
     for (const { w, h } of sizes) {
@@ -259,6 +277,7 @@ const packed = (sizes: readonly Size[], gap: Point, wide: number): Rect[] => {
     }
     return rects;
   };
+  if (room !== undefined) return within(room);
   let best: Rect[] = [];
   let least = Infinity;
   let across = -gap.x;
@@ -273,9 +292,13 @@ const packed = (sizes: readonly Size[], gap: Point, wide: number): Rect[] => {
   return best;
 };
 
-/** Every section arranged, and all of them packed together. */
+/**
+ * Every section arranged, and all of them packed together: no wider than
+ * `room`, when there is one, but for a section that is wider by itself.
+ */
 export const arrangeSections = (
-  sections: readonly ToArrange[]
+  sections: readonly ToArrange[],
+  room?: number
 ): Map<string, Point> => {
   const places = new Map<string, Point>();
   const arranged = sections.map(({ cards, keep }) => {
@@ -286,7 +309,8 @@ export const arrangeSections = (
   const boxes = packed(
     arranged.map((rects) => boxAround(rects)!),
     BOX_GAP,
-    WIDE
+    WIDE,
+    room
   );
   // The first one's first card goes in the middle.
   sections.forEach(({ cards }, i) =>

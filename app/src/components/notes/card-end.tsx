@@ -25,16 +25,8 @@ export function CardEnd({
       <Svg width="100%" height={FADE} style={styles.fade}>
         <Defs>
           <LinearGradient id="card-end" x1="0" y1="0" x2="0" y2="1">
-            <Stop
-              offset="0"
-              stopColor={theme.backgroundElement}
-              stopOpacity="0"
-            />
-            <Stop
-              offset="1"
-              stopColor={theme.backgroundElement}
-              stopOpacity="1"
-            />
+            <Stop offset="0" stopColor={theme.card} stopOpacity="0" />
+            <Stop offset="1" stopColor={theme.card} stopOpacity="1" />
           </LinearGradient>
         </Defs>
         <Rect width="100%" height={FADE} fill="url(#card-end)" />
@@ -69,7 +61,7 @@ const styles = StyleSheet.create({
     height: CARD_END,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.backgroundElement,
+    backgroundColor: theme.card,
   },
   words: {
     fontSize: 22,

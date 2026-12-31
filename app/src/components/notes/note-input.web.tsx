@@ -13,6 +13,8 @@ import { useSettings } from '@/settings/settings';
 
 import { useEditorHub } from './editor-hub';
 
+import type { Past } from '@/editor/past';
+import type { LeafUndo } from '@/notes/leaf-undo';
 import type { Selection } from '@/notes/text-edit';
 import type { CSSProperties, Ref } from 'react';
 import type {
@@ -42,6 +44,8 @@ export function NoteInput({
   autoFocus = false,
   plain = false,
   margin = false,
+  undo,
+  noteId = null,
   style,
 }: {
   ref?: Ref<TextInput>;
@@ -56,6 +60,9 @@ export function NoteInput({
   autoFocus?: boolean;
   plain?: boolean;
   margin?: boolean;
+  /** Where its undo is kept while the leaf is closed, by the note's id. */
+  undo?: LeafUndo;
+  noteId?: string | null;
   style?: StyleProp<TextStyle>;
   // What only a native field takes.
   [native: string]: unknown;
@@ -73,6 +80,7 @@ export function NoteInput({
     onFocus,
     onBlur,
     onContentHeight,
+    noteId,
   });
   useEffect(() => {
     live.current = {
@@ -83,16 +91,21 @@ export function NoteInput({
       onFocus,
       onBlur,
       onContentHeight,
+      noteId,
     };
   });
 
   useLayoutEffect(() => {
     if (!host.current) return;
     const as = field as unknown as TextInput;
+    const { noteId: id } = live.current;
+    let untimed = 0;
     const editor = createNoteEditor({
       parent: host.current,
       doc: live.current.value,
       margin,
+      past: (id !== null && (undo?.take(id) as Past | undefined)) || null,
+      now: undo?.tick ?? (() => (untimed += 1)),
       on: {
         change: (text) => live.current.onChangeText(text),
         caret: (at) => live.current.onCaret(at),
@@ -113,6 +126,7 @@ export function NoteInput({
       },
     });
     field.attach(editor);
+    const leave = undo?.register(editor.writing);
     const unregister = hub.register(as, {
       text: () => field.value,
       selection: () => ({
@@ -129,12 +143,17 @@ export function NoteInput({
     return () => {
       sized.disconnect();
       unregister();
+      leave?.();
+      // By now it can be another note's than it was made for.
+      const { noteId: last } = live.current;
+      const past = editor.past();
+      if (undo && last !== null && past) undo.put(last, past);
       field.attach(null);
       editor.view.destroy();
     };
     // Made once: what changes later is shown or tuned below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [field, hub, margin]);
+  }, [field, hub, margin, undo]);
 
   useLayoutEffect(() => {
     field.editor?.show(value);

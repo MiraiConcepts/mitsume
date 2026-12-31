@@ -30,6 +30,17 @@ describe('searchIcons', () => {
     expect(searchIcons('fort', more)).toEqual(['ph:castle']);
   });
 
+  it('finds what is nearest to everyday words', () => {
+    const more = require('../../assets/more-icons.json');
+    for (const [word, name] of [
+      ['girl', 'ph:gender-female'],
+      ['family', 'ph:users-three'],
+      ['burger', 'ph:hamburger'],
+      ['wedding', 'heart'],
+    ])
+      expect(searchIcons(word, more)).toContain(name);
+  });
+
   it('has names and drawings for all of them', () => {
     const more = require('../../assets/more-icons.json');
     const names = Object.keys(more);

@@ -2,6 +2,8 @@ import {
   defaultKeymap,
   history,
   historyKeymap,
+  redo,
+  undo,
   undoDepth,
 } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
@@ -19,21 +21,35 @@ import {
 } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 
+import { TASK_VIEW, TaskDoneBody, TaskOpenBody } from '@/constants/icon-paths';
 import { AccentColor, theme } from '@/constants/theme';
 import { diffEdit } from '@/notes/text-edit';
 
 import { deleteForward, enter, pastedInto, tab } from './list-keys';
 import { look } from './look';
+import { historyFrom, Times } from './past';
 
+import type { Writing } from '@/notes/leaf-undo';
 import type { Selection, TextState } from '@/notes/text-edit';
 import type { Extension } from '@codemirror/state';
 import type { KeyBinding } from '@codemirror/view';
+import type { Past } from './past';
+
+/** An icon of constants/icon-paths as a background: a task's box, as on a card. */
+const picture = (body: string, color: string): string =>
+  `url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${TASK_VIEW}">${body.replace(/currentColor/g, color)}</svg>`
+  )}")`;
 
 export type NoteEditorOptions = {
   parent: HTMLElement;
   doc: string;
   /** There is room left of the text, for the bar along a quote. */
   margin: boolean;
+  /** What an editor of this note before it could undo: goes on from there. */
+  past: Past | null;
+  /** The leaf's clock, for `writing`. */
+  now: () => number;
   on: {
     /** You changed the text; not when it was shown another (see `show`). */
     change: (text: string) => void;
@@ -64,6 +80,10 @@ export type NoteEditor = {
   restart: (text: string) => void;
   /** Whether anything typed in it is left to undo. */
   canUndo: () => boolean;
+  /** Its undo, for the leaf to use from outside. */
+  writing: Writing;
+  /** For the next editor of this note; null with nothing to undo. */
+  past: () => Past | null;
   /** As if typed: it can be undone, and is told as a change. */
   edit: (next: TextState) => void;
   tune: (tuning: Tuning) => void;
@@ -176,20 +196,15 @@ const looks = EditorView.theme({
   '.cm-bullet': { color: theme.textSecondary },
   '.cm-box': {
     display: 'inline-block',
-    boxSizing: 'border-box',
     width: '1.1em',
     height: '1.1em',
     marginRight: '0.55em',
     verticalAlign: '-0.2em',
-    border: `1.5px solid ${theme.textSecondary}`,
-    borderRadius: '4px',
+    backgroundImage: picture(TaskOpenBody, AccentColor),
     cursor: 'pointer',
   },
   '.cm-box-on': {
-    borderColor: AccentColor,
-    backgroundColor: AccentColor,
-    backgroundImage:
-      "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.7 2.7L12 5.5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\")",
+    backgroundImage: picture(TaskDoneBody, AccentColor),
   },
 });
 
@@ -225,10 +240,13 @@ export function createNoteEditor({
   parent,
   doc,
   margin,
+  past: before,
+  now,
   on,
 }: NoteEditorOptions): NoteEditor {
   const tuned = new Compartment();
   const past = new Compartment();
+  const times = new Times(now, before?.done, before?.undone);
   // A note can become a link's address, and back, while you write it: the
   // editor stays, caret and all, and only this changes.
   const tuning = ({
@@ -253,7 +271,9 @@ export function createNoteEditor({
   const view = new EditorView({
     parent,
     state: EditorState.create({
-      doc,
+      // With a past, the text that was of: the note's own is shown next.
+      doc: before?.doc ?? doc,
+      selection: before?.selection,
       extensions: [
         Prec.highest(
           EditorView.domEventHandlers({
@@ -278,7 +298,7 @@ export function createNoteEditor({
           tuning({ plain: true, crossOut: true, placeholder: undefined })
         ),
         base,
-        past.of(history()),
+        past.of(historyFrom(before)),
         keymap.of([...historyKeymap, ...defaultKeymap]),
         EditorView.lineWrapping,
         // Each line by its own words (see look): Hebrew from the right.
@@ -290,8 +310,10 @@ export function createNoteEditor({
         }),
         EditorView.updateListener.of((update) => {
           const yours = !update.transactions.some((tr) => tr.annotation(shown));
-          if (update.docChanged && yours)
+          if (update.docChanged && yours) {
+            times.changed(update.startState, update.state);
             on.change(update.state.doc.toString());
+          }
           if (update.docChanged || update.selectionSet) {
             const { from, to } = update.state.selection.main;
             on.caret({ start: from, end: to });
@@ -314,14 +336,23 @@ export function createNoteEditor({
       annotations: [shown.of(true), Transaction.addToHistory.of(false)],
     });
   };
+  if (before) show(doc);
   return {
     view,
     show,
+    writing: {
+      lastDone: () => times.lastDone(view.state),
+      lastUndone: () => times.lastUndone(view.state),
+      undo: () => undo(view),
+      redo: () => redo(view),
+    },
+    past: () => times.past(view.state),
     restart: (text) => {
       show(text);
       // Taken out and put in again, it is empty.
       view.dispatch({ effects: past.reconfigure([]) });
       view.dispatch({ effects: past.reconfigure(history()) });
+      times.clear();
     },
     canUndo: () => undoDepth(view.state) > 0,
     edit: (next) =>

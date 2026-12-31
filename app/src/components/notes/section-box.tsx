@@ -88,15 +88,15 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: CARD_ROUND,
     borderBottomRightRadius: CARD_ROUND,
     borderWidth: 1,
-    borderColor: theme.border,
+    borderColor: theme.cardEdge,
     // The same as a note's, which so needs no edge of its own.
-    backgroundColor: theme.backgroundElement,
+    backgroundColor: theme.card,
   },
   // Not along the top, where its bar is: no line of any color there, which
   // between the bar and the lit sides was seen as a gap.
   lit: {
     borderColor: AccentColor,
-    borderTopColor: theme.backgroundElement,
+    borderTopColor: theme.card,
   },
   over: {
     zIndex: RAISED,

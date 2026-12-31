@@ -23,7 +23,13 @@ import {
 import { soleLink } from '@/notes/links';
 import { askAt, askEntered, askOf, withoutAsk } from '@/notes/picture-ask';
 import { toggleTask } from '@/notes/markdown';
-import { breakAt, diffEdit, rebase, textStart } from '@/notes/text-edit';
+import {
+  breakAt,
+  diffEdit,
+  rebase,
+  removeBlankHead,
+  textStart,
+} from '@/notes/text-edit';
 import { isFileItem, isTextItem } from '@/notes/types';
 import { useSettings } from '@/settings/settings';
 import { isComposing, letterOf } from '@/utils/keys';
@@ -64,6 +70,7 @@ import { usePasteLinks } from './use-paste-link';
 import { wroteNote } from './use-undo-last';
 
 import type { PlacePhotos } from './use-paste';
+import type { LeafUndo } from '@/notes/leaf-undo';
 import type { AddedLinks, Broken, Joined, NotesStore } from '@/notes/store';
 import type {
   CanvasItem,
@@ -150,6 +157,9 @@ export function Notepad({
   onSelect,
   onEnter,
   onArchive,
+  onStep,
+  onUndo,
+  undo,
   photosAfter,
   onFindPictures,
   onAddLinks,
@@ -173,6 +183,12 @@ export function Notepad({
   /** The caret is in this note now (null: on the empty page). */
   onEnter: (id: string | null) => void;
   onArchive: (id: string) => void;
+  /** Does something to the notes that the undo key takes back as one step. */
+  onStep: (run: () => void) => void;
+  /** Takes back the last thing archived or added; says whether there was one. */
+  onUndo: () => boolean;
+  /** Keeps what can be undone in the notes while the leaf is closed. */
+  undo: LeafUndo;
   /** Places photos pasted into the notes after this chunk (null = the top). */
   photosAfter: (id: string | null) => PlacePhotos;
   /** A line asked for pictures of something: the one picked goes to `place`. */
@@ -335,9 +351,13 @@ export function Notepad({
     return item && isTextItem(item) ? item.text : '';
   };
   // The last break typed, for the undo key to take back.
-  const broken = useRef<Broken | null>(null);
+  const broken = useRef<Broken | null>(undo.broken);
   // Likewise the last two notes joined.
-  const joined = useRef<Joined | null>(null);
+  const joined = useRef<Joined | null>(undo.joined);
+  useEffect(
+    () => () => undo.keepBreaks(joined.current, broken.current),
+    [undo]
+  );
   /** Joins a note to the one above; the caret goes where they meet. */
   const join = (id: string) => {
     const done = store.mergeChunkUp(leafId, id);
@@ -364,6 +384,12 @@ export function Notepad({
         );
       photosAfter(id)(images);
     });
+  // The block selected only as the blank line over it went: the same key once
+  // more is not meant for it, and doesn't archive it.
+  const cleared = useRef<string | null>(null);
+  useEffect(() => {
+    if (selectedId !== cleared.current) cleared.current = null;
+  }, [selectedId]);
   // The note that a `---` typed just now has opened.
   const opened = useRef<string | null>(null);
   /** `base` is what the field had before, if that can be behind the note. */
@@ -393,6 +419,8 @@ export function Notepad({
       if (words) findPictures(id, words);
       return;
     }
+    // It has a break now, so it was no line to write on that you didn't use.
+    if (draft.current === id) draft.current = null;
     // The field goes on with what came after the break.
     const after = textOf(split);
     const web = Platform.OS === 'web';
@@ -577,6 +605,8 @@ export function Notepad({
       broken.current = null;
       return e.preventDefault();
     }
+    // Nor any typing: then what was archived before it.
+    if (undoes && !canUndoIn(e.target) && onUndo()) return e.preventDefault();
     if (!caret || caret.start !== caret.end || isComposing(keys)) return;
     if (
       Platform.OS === 'web' &&
@@ -598,12 +628,41 @@ export function Notepad({
     const text = item && isTextItem(item) ? item.text : '';
     const inLink = item !== undefined && isBlock(item);
     const atStart = caret.start === 0;
+    // A blank line that starts a section with more in it goes by itself first,
+    // and the break only with the next press. Not one the break has just made:
+    // there the key takes back the break.
+    const blankHead =
+      item !== undefined &&
+      text === '' &&
+      !justOpened &&
+      starts.has(item.id) &&
+      next !== undefined &&
+      !starts.has(next.id);
+    const dropHead = (): boolean => {
+      onStep(() => store.dropBlankChunk(leafId, item.id));
+      if (isBlock(next)) cleared.current = next.id;
+      return goTo(index + 1, 'above', null);
+    };
+    // The same for one with more text under it, where no text above takes it
+    // in: it goes before the break or the block above is touched.
+    const dropBlankLine = (): boolean => {
+      if (id === null || justOpened || (prev && !isBlock(prev))) return false;
+      const field = fields.current.get(id);
+      const left = removeBlankHead(text, caret.start);
+      if (!field || !left) return false;
+      applyEdit(field, text, left, (now) => onChange(id, now));
+      return true;
+    };
 
     if (Platform.OS !== 'web') {
       // No way to select a block there: only text joins text.
       if (key !== 'Backspace' || !atStart || !id) return;
-      if (starts.has(id) && (inLink || isBlock(prev)))
-        store.removeBreak(leafId, id);
+      if (dropBlankLine()) return;
+      if (blankHead) {
+        onStep(() => store.dropBlankChunk(leafId, id));
+        if (!isBlock(next)) goTo(index + 1, 'above', null);
+      } else if (starts.has(id) && (inLink || isBlock(prev)))
+        onStep(() => store.removeBreak(leafId, id));
       else if (!inLink && prev && !isBlock(prev)) join(id);
       return;
     }
@@ -614,14 +673,17 @@ export function Notepad({
     const act = (): boolean => {
       if (key === 'Backspace') {
         if (!atStart) return false;
+        if (blankHead) return dropHead();
+        if (dropBlankLine()) return true;
         // The break above goes first, where there is no text to join.
         if (item && starts.has(item.id) && (inLink || isBlock(prev))) {
-          store.removeBreak(leafId, item.id);
           // A blank line at the very end is there anyway after a block.
-          if (text === '' && !next) {
-            store.dropBlankChunk(leafId, item.id);
-            focusNote(TAIL);
-          }
+          const atEndOfAll = text === '' && !next;
+          onStep(() => {
+            store.removeBreak(leafId, item.id);
+            if (atEndOfAll) store.dropBlankChunk(leafId, item.id);
+          });
+          if (atEndOfAll) focusNote(TAIL);
           return true;
         }
         if (inLink) return (selectBlock(item.id), true);
@@ -645,9 +707,12 @@ export function Notepad({
         case 'Delete':
           if (!atEnd || !id || !next) return false;
           if (isBlock(next) && starts.has(next.id)) {
-            store.removeBreak(leafId, next.id);
+            onStep(() => store.removeBreak(leafId, next.id));
           } else if (isBlock(next)) {
-            store.dropBlankChunk(leafId, id);
+            if (text === '') {
+              cleared.current = next.id;
+              onStep(() => store.dropBlankChunk(leafId, id));
+            }
             selectBlock(next.id);
           } else if (!inLink) {
             join(next.id);
@@ -707,6 +772,29 @@ export function Notepad({
     else if (isBlock(next)) selectBlock(next.id);
     else focusNote(next.id);
   };
+  /**
+   * A break right under the selected block: what is under it in its section,
+   * the rest of a gallery too, is one of its own then. With nothing there it
+   * is a new section, to write in.
+   */
+  const breakBelow = () => {
+    const photo = photoIndex < 0 ? undefined : gallery[photoIndex + 1];
+    const next = chunks[selectedIndex + 1];
+    if (photo) return onStep(() => store.addBreak(leafId, photo.id));
+    if (next && !starts.has(next.id)) {
+      onStep(() => store.addBreak(leafId, next.id));
+      goTo(selectedIndex + 1, 'above', null);
+      return;
+    }
+    let made = '';
+    onStep(() => {
+      made = store.insertTextChunk(leafId, selectedBlock.id, '');
+      store.splitChunk(leafId, made, '', '');
+    });
+    focusNote(made);
+  };
+  // The dashes typed with a block selected: three are a break under it.
+  const dashes = useRef({ id: '', count: 0 });
   useBlockKeys(
     keysHere && selectedBlock !== undefined && isBlock(selectedBlock),
     (e) => {
@@ -714,10 +802,9 @@ export function Notepad({
         ? soleLink(selectedBlock.text)
         : null;
       const mod = e.metaKey || e.ctrlKey;
+      // The key for a break, as in a note: here it goes under the block.
       if (e.key === 'Enter' && mod && !isTextItem(selectedBlock)) {
-        if (e.repeat) return true;
-        if (isFileItem(selectedBlock)) openOrSay(selectedBlock);
-        else onShowPhoto(selectedBlock.id);
+        if (!e.repeat && !e.altKey && !e.shiftKey) breakBelow();
         return true;
       }
       if (e.key === 'Enter' && mod) {
@@ -725,6 +812,17 @@ export function Notepad({
         return link !== null;
       }
       if (mod || e.altKey || e.shiftKey) return false;
+      const spared = cleared.current === selectedBlock.id;
+      if (!e.repeat) cleared.current = null;
+      const { id: dashed, count } = dashes.current;
+      dashes.current = { id: '', count: 0 };
+      if (e.key === '-') {
+        const { id } = selectedBlock;
+        const now = (dashed === id ? count : 0) + (e.repeat ? 0 : 1);
+        if (now < 3) dashes.current = { id, count: now };
+        else breakBelow();
+        return true;
+      }
       switch (e.key) {
         case 'ArrowUp':
           goTo(selectedIndex - 1, 'below', goalX.current);
@@ -752,7 +850,15 @@ export function Notepad({
         case 'Backspace':
         case 'Delete':
           // Holding the key down to clear text must stop at a card.
-          if (!e.repeat) archiveBlock();
+          if (e.repeat) return true;
+          if (!spared) archiveBlock();
+          else if (e.key === 'Backspace' && starts.has(selectedRow.id)) {
+            const prev = chunks[selectedIndex - 1];
+            onStep(() => store.removeBreak(leafId, selectedRow.id));
+            if (prev && !isBlock(prev))
+              focusNote(prev.id, (prev as TextItem).text.length);
+            else onSelect(null);
+          }
           return true;
         case 'Escape':
           onSelect(null);
@@ -1025,6 +1131,8 @@ export function Notepad({
                 {isTextItem(item) ? (
                   <TextChunk
                     item={item}
+                    undo={undo}
+                    noteId={item === empty ? null : item.id}
                     selected={item.id === selectedId}
                     style={textStyle}
                     size={size}
@@ -1099,6 +1207,8 @@ export function Notepad({
 
 function TextChunk({
   item,
+  undo,
+  noteId,
   selected,
   style,
   size,
@@ -1113,6 +1223,9 @@ function TextChunk({
   onBlur,
 }: {
   item: TextItem;
+  undo: LeafUndo;
+  /** Null for the line that is no note yet. */
+  noteId: string | null;
   selected: boolean;
   style: TextStyle[];
   size: TextSize;
@@ -1163,6 +1276,8 @@ function TextChunk({
           onCaret={onCaret}
           native={hasEditor}
           margin
+          undo={undo}
+          noteId={noteId}
           onFocus={onFocus}
           onBlur={onBlur}
           multiline

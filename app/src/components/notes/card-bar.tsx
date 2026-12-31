@@ -3,9 +3,11 @@ import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { TimerIcon } from '@/components/icons';
+import { GripIcon, TimerIcon } from '@/components/icons';
 import { ThemedText } from '@/components/themed-text';
 import { AccentColor, OnAccentColor, Spacing, theme } from '@/constants/theme';
+import { HOME_ZOOM } from '@/notes/canvas-math';
+import { BOX_PAD } from '@/notes/section-boxes';
 import { webCursor } from '@/utils/web-cursor';
 
 import { CARD_ROUND } from './section-box';
@@ -14,16 +16,26 @@ import type { Rect } from '@/notes/canvas-math';
 import type { SharedValue } from 'react-native-reanimated';
 
 /**
- * How tall the bar is, in the canvas's own measure: a section's fits in the
- * room between sections, one card's in the room between cards.
+ * How far a section's bar stands over its card, in the canvas's own measure:
+ * it fits in the room between sections (see BOX_GAP), as one card's own bar
+ * does in the room between cards.
  */
-export const BAR = 40;
+export const BAR_RISE = 32;
+/** So many px on screen at 100%, in the canvas's own measure. */
+const atHome = (px: number): number => px / HOME_ZOOM;
+/** How tall it is: the rest is over the empty top of its card. */
+const BAR = atHome(28);
+/** How much of its card's top it covers. */
+export const BAR_LAP = BAR - BAR_RISE;
 const OWN_BAR = 16;
 /** Room over it, and a little under, to take hold of. */
 const OVER = 10;
 const UNDER = 2;
-/** Its grip, in the middle. */
-const GRIP = 24;
+/** Kept clear of the title for the days, when there are any. */
+const DAYS = 80;
+/** The dots at its end, which say that it can be dragged. */
+const GRIP = atHome(18);
+const OWN_GRIP = 16;
 
 /**
  * The bar along the top of a card, joined to it: what you take hold of to
@@ -97,6 +109,7 @@ export function CardBar({
       .onFinalize(onCancel);
   }, [id, onBegin, onMoveBy, onEnd, onCancel]);
   const tall = own ? OWN_BAR : BAR;
+  const rise = own ? OWN_BAR : BAR_RISE;
   const placed = useAnimatedStyle(() => {
     const z = zoom.value;
     return {
@@ -104,29 +117,22 @@ export function CardBar({
       height: tall * z + OVER + UNDER,
       transform: [
         { translateX: rect.x * z + tx.value },
-        { translateY: (rect.y - tall) * z + ty.value - OVER },
+        { translateY: (rect.y - rise) * z + ty.value - OVER },
       ],
     };
   });
   const drawn = useAnimatedStyle(() => ({ height: tall * zoom.value }));
-  // Too thin a bar has no room for it.
-  const grip = useAnimatedStyle(() => ({
-    opacity: tall * zoom.value < 8 ? 0 : 1,
-  }));
-  // As large as the bar looks, as the days are.
-  const grips = useAnimatedStyle(() => ({
-    transform: [{ scale: zoom.value }],
-  }));
-  // The title is as large as the bar looks too, and stops short of the grip.
+  // The title is as large as the bar looks, right over the words of its card
+  // as in the notes, and stops short of its end.
   const named = useAnimatedStyle(() => ({
     opacity: tall * zoom.value < 16 ? 0 : 1,
-    left: Spacing.three * zoom.value,
+    left: BOX_PAD.x * zoom.value,
     transform: [{ scale: zoom.value }],
   }));
-  // The days need more room than the grip, and are as large as the bar looks.
-  const timer = useAnimatedStyle(() => ({
-    opacity: tall * zoom.value < 16 ? 0 : 1,
-    right: Spacing.three * zoom.value,
+  // So are the days and the dots, at its end. Too thin a bar has no room.
+  const ended = useAnimatedStyle(() => ({
+    opacity: tall * zoom.value < (own ? 8 : 16) ? 0 : 1,
+    right: (own ? Spacing.two : Spacing.three) * zoom.value,
     transform: [{ scale: zoom.value }],
   }));
   return (
@@ -150,7 +156,12 @@ export function CardBar({
                   {
                     width: Math.max(
                       0,
-                      rect.w / 2 - GRIP / 2 - Spacing.three - Spacing.two
+                      rect.w -
+                        BOX_PAD.x -
+                        Spacing.three -
+                        GRIP -
+                        Spacing.two -
+                        (days === undefined ? 0 : DAYS)
                     ),
                   },
                   named,
@@ -161,18 +172,17 @@ export function CardBar({
                 </ThemedText>
               </Animated.View>
             )}
-            {days !== undefined && (
-              <Animated.View
-                accessibilityLabel={`${days} ${days === 1 ? 'day' : 'days'} left`}
-                style={[styles.timer, timer]}
-              >
-                <TimerIcon size={20} color={OnAccentColor} />
-                <ThemedText style={styles.days}>{days}</ThemedText>
-              </Animated.View>
-            )}
-            <Animated.View style={[styles.grips, grips]}>
-              <Animated.View style={[styles.grip, grip]} />
-              <Animated.View style={[styles.grip, grip]} />
+            <Animated.View style={[styles.end, ended]}>
+              {days !== undefined && (
+                <View
+                  accessibilityLabel={`${days} ${days === 1 ? 'day' : 'days'} left`}
+                  style={styles.timer}
+                >
+                  <TimerIcon size={GRIP} color={OnAccentColor} />
+                  <ThemedText style={styles.days}>{days}</ThemedText>
+                </View>
+              )}
+              <GripIcon size={own ? OWN_GRIP : GRIP} color={OnAccentColor} />
             </Animated.View>
           </View>
         </Animated.View>
@@ -208,11 +218,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: AccentColor,
   },
-  timer: {
+  end: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     transformOrigin: 'right center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    pointerEvents: 'none',
+  },
+  timer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
@@ -226,19 +242,12 @@ const styles = StyleSheet.create({
     pointerEvents: 'none',
   },
   days: {
-    fontSize: 17,
-    lineHeight: 22,
+    fontSize: atHome(14),
+    lineHeight: atHome(18),
+    // Its box is as tall as the bar looks, before the text is scaled to it:
+    // made to fit in that, the letters lost their feet.
+    flexShrink: 0,
     fontWeight: '600',
     color: OnAccentColor,
-  },
-  grips: {
-    alignItems: 'center',
-    gap: 2,
-  },
-  grip: {
-    width: GRIP,
-    height: 1.5,
-    borderRadius: 1,
-    backgroundColor: OnAccentColor,
   },
 });

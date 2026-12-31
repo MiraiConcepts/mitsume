@@ -37,6 +37,46 @@ export const clampZoom = (zoom: number): number => {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
 };
 
+/**
+ * Where zooming from `was` to `zoom` may bring the camera along one axis, on
+ * its way from `from` to `to`: what is on the canvas (`lo` to `hi`) stays
+ * `near` and `end` clear of the window's edges, or reaches past both of them.
+ * A camera that was already further out than that is let be, but less and less
+ * so on the way out to `floor`, where all of it is on screen.
+ */
+export const keptZooming = (
+  {
+    from,
+    to,
+    was,
+    zoom,
+  }: { from: number; to: number; was: number; zoom: number },
+  {
+    lo,
+    hi,
+    span,
+    near,
+    end,
+  }: { lo: number; hi: number; span: number; near: number; end: number },
+  floor: number
+): number => {
+  'worklet';
+  const bounds = (z: number) => {
+    const a = near - lo * z;
+    const b = span - end - hi * z;
+    return { least: Math.min(a, b), most: Math.max(a, b) };
+  };
+  const before = bounds(was);
+  const left =
+    zoom < was && was > floor
+      ? (Math.max(zoom, floor) - floor) / (was - floor)
+      : 1;
+  const under = Math.min(0, from - before.least) * left;
+  const over = Math.max(0, from - before.most) * left;
+  const now = bounds(zoom);
+  return Math.max(now.least + under, Math.min(now.most + over, to));
+};
+
 export const screenToWorld = (camera: Camera, p: Point): Point => ({
   x: (p.x - camera.x) / camera.zoom,
   y: (p.y - camera.y) / camera.zoom,
@@ -299,7 +339,7 @@ export const placeBlock = (
   return best!;
 };
 
-/** What the auto-fit frames with no cards yet: room for some in the middle. */
+/** What the auto-fit makes room for with no cards yet. */
 const FIT_MIN_HALF = SLOT_PITCH + SLOT / 2;
 const FIT_MIN: Rect = {
   x: -FIT_MIN_HALF,
@@ -311,11 +351,30 @@ const FIT_MIN: Rect = {
 export const FIT_MARGIN = 48;
 
 /**
- * The auto-fit camera: every card (or box) in view, in the middle and as
- * large as fits, at most HOME_ZOOM.
+ * The auto-fit camera: every card (or box) in view, from the window's top left
+ * corner on and as large as fits, at most HOME_ZOOM. With none yet, that
+ * corner is where the first one goes.
  */
 export const fitCamera = (viewport: Size, items: readonly Rect[]): Camera =>
-  focusCamera(viewport, boundsOf(items) ?? FIT_MIN, HOME_ZOOM);
+  topLeftCamera(
+    items,
+    focusCamera(viewport, boundsOf(items) ?? FIT_MIN, HOME_ZOOM).zoom
+  );
+
+/** How much of the canvas there is across a window at 100%, in its margins. */
+export const roomAcross = (viewport: Size): number =>
+  (viewport.w - 2 * FIT_MARGIN) / HOME_ZOOM;
+
+/** The camera at this zoom with all of these from the top left corner on. */
+export const topLeftCamera = (
+  items: readonly Rect[],
+  zoom: number = HOME_ZOOM
+): Camera => {
+  const all = boundsOf(items);
+  // A section's box starts a square before its cards.
+  const { x, y } = all ?? { x: CENTER_SLOT.x - GRID, y: CENTER_SLOT.y - GRID };
+  return { x: FIT_MARGIN - x * zoom, y: FIT_MARGIN - y * zoom, zoom };
+};
 
 /** The most a focused card is zoomed to: its text at full size. */
 export const FOCUS_ZOOM_MAX = 1;

@@ -321,7 +321,8 @@ function NotesReady({ handle }: { handle: NotesHandle }) {
     setTidying({ leafId: id, everything });
   };
   const moveLeaf = useCallback(
-    (id: string, toIndex: number) => store.moveLeaf(id, toIndex),
+    (id: string, toIndex: number, pinned: boolean) =>
+      store.moveLeaf(id, toIndex, pinned),
     [store]
   );
 

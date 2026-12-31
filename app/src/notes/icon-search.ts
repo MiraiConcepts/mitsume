@@ -10,7 +10,8 @@ const ICONS = Object.keys(LeafIconBodies) as LeafIconName[];
 /** What else you might call each icon, or use it for. */
 const WORDS: Record<LeafIconName, string> = {
   book: 'read reading notes novel library diary journal',
-  heart: 'love favourite favorite like relationship date',
+  heart:
+    'love favourite favorite like relationship date dating romance wedding marriage valentine crush kiss hug anniversary',
   cart: 'shopping shop buy groceries store market',
   home: 'house flat apartment family renovation rent',
   image: 'photo picture art gallery',
@@ -32,7 +33,7 @@ const WORDS: Record<LeafIconName, string> = {
   message: 'chat talk comment conversation text',
   phone: 'call mobile contact number',
   people: 'users friends family team group contacts',
-  baby: 'child kid pregnancy family pram newborn',
+  baby: 'child kid pregnancy pregnant family pram newborn mum mom',
   key: 'password lock security login access',
   flag: 'goal country milestone report',
   trophy: 'win award goal prize achievement',

@@ -191,6 +191,15 @@ describe('createNotesStore', () => {
     store.moveLeaf(b, 3);
     expect(ids()).toEqual([c, a, DEFAULT_LEAF_ID, b]);
     // Let go, it is the first of the others.
+    // Dragged over the line and back, to where it was dropped.
+    const before = store.listLeaves();
+    const at = before.findIndex((leaf) => leaf.id === b);
+    store.moveLeaf(b, 1, true);
+    expect(store.listLeaves()[1]).toMatchObject({ id: b, pinned: true });
+    store.moveLeaf(b, at, false);
+    expect(store.listLeaves().map(({ id, pinned }) => [id, pinned])).toEqual(
+      before.map(({ id, pinned }) => [id, pinned])
+    );
     store.pinLeaf(c, false);
     expect(ids()).toEqual([a, c, DEFAULT_LEAF_ID, b]);
     // Archived, it is pinned no more.
@@ -376,7 +385,7 @@ describe('createNotesStore', () => {
       const c = store.insertTextChunk(L, a, 'c');
       expect(store.chunkOrder(L)).toEqual([a, c, b]);
       const { x, y } = CENTER_SLOT;
-      const next = LINE_CARD + GRID / 2;
+      const next = LINE_CARD;
       expect(store.getItem(L, a)).toMatchObject({
         kind: 'text',
         text: 'a',
@@ -450,15 +459,18 @@ describe('createNotesStore', () => {
         const { x, y } = store.getItem(L, id)!;
         return { x: x - CENTER_SLOT.x, y: y - CENTER_SLOT.y };
       };
-      const under = LINE_CARD + GRID / 2;
-      expect(place(one)).toEqual({ x: 0, y: under });
-      expect(place(two)).toEqual({ x: 208, y: under });
-      // The photos go down with the note, and back up.
+      const b = store.insertTextChunk(L, two, 'b');
+      // The photos are beside the notes, which are one list.
+      expect(place(one)).toEqual({ x: 208, y: 0 });
+      expect(place(two)).toEqual({ x: 208, y: 208 });
+      expect(place(b)).toEqual({ x: 0, y: LINE_CARD });
+      // A note goes down with the one over it, and back up.
       store.setCardHeight(L, a, LINE_CARD + 35);
-      expect(place(two)).toEqual({ x: 208, y: under + 35 });
+      expect(place(b)).toEqual({ x: 0, y: LINE_CARD + 35 });
+      expect(place(one)).toEqual({ x: 208, y: 0 });
       store.setCardHeight(L, a, LINE_CARD);
       store.archiveCards(L, [one]);
-      expect(place(two)).toEqual({ x: 0, y: under });
+      expect(place(two)).toEqual({ x: 208, y: 0 });
       store.moveCard(L, two, { x: 320, y: 64, w: 192, h: 192 });
       store.setCardHeight(L, a, LINE_CARD + 35);
       expect(store.getItem(L, two)).toMatchObject({ x: 320, y: 64 });
@@ -571,6 +583,47 @@ describe('createNotesStore', () => {
       undo.undo();
       store.tidy(L);
       expect(own()).toEqual(mine);
+    });
+
+    it('brings back a break taken away as a step, and its title', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'a');
+      const [one] = store.addPhotos(L, a, [ingested()]);
+      const b = store.insertTextChunk(L, one, 'x');
+      const c = store.splitChunk(L, b, 'x', '');
+      const [two] = store.addPhotos(L, c, [ingested()]);
+      const head = store.sections(L).at(-1)![0];
+      store.setSectionTitle(L, head, 'Laurel');
+      const before = store.sections(L);
+      const undo = store.createUndoManager(L);
+      store.transactUI(() => store.removeBreak(L, head));
+      expect(store.sections(L)).toHaveLength(before.length - 1);
+      undo.undo();
+      expect(store.sections(L)).toEqual(before);
+      expect(store.getItem(L, head)).toMatchObject({ title: 'Laurel' });
+      expect(store.sections(L).at(-1)).toContain(two);
+    });
+
+    it('puts a break between two photos of a gallery', () => {
+      const store = setup();
+      const a = store.insertTextChunk(L, null, 'Laurel');
+      const [cat, jar] = store.addPhotos(L, a, [ingested(), ingested()]);
+      store.setSectionTitle(L, a, 'Cats');
+      const before = store.sections(L);
+      const placed = boxes(store);
+      const undo = store.createUndoManager(L);
+      store.addBreak(L, jar);
+      expect(store.sections(L)).toEqual([[a, cat], [jar]]);
+      expect(store.noteRows(L).at(-1)).toEqual({ ids: [jar], starts: true });
+      expect(isTidy(boxes(store))).toBe(true);
+      expect(store.sectionTitles(L).get(a)?.title).toBe('Cats');
+      expect(store.sectionTitles(L).get(jar)).toBeUndefined();
+      // There is one already.
+      store.addBreak(L, jar);
+      expect(store.sections(L)).toHaveLength(2);
+      undo.undo();
+      expect(store.sections(L)).toEqual(before);
+      expect(boxes(store)).toEqual(placed);
     });
 
     it('grows a text card to fit, outside the canvas undo', () => {
@@ -712,10 +765,10 @@ describe('createNotesStore', () => {
       const tall = { ...ingested(), displayW: 100, displayH: 300 };
       const ids = store.addPhotos(L, a, [tall, ingested(), tall]);
       expect(store.chunkOrder(L)).toEqual([a, ...ids, b]);
-      // Both notes go on top, whatever the order of the notes.
-      const top = Math.min(...ids.map((id) => store.getItem(L, id)!.y));
+      // Both notes go on the left, whatever the order of the notes.
+      const left = Math.min(...ids.map((id) => store.getItem(L, id)!.x));
       for (const id of [a, b])
-        expect(store.getItem(L, id)!.y).toBeLessThan(top);
+        expect(store.getItem(L, id)!.x).toBeLessThan(left);
       undo.undo();
       expect(store.chunkOrder(L)).toEqual([a, b]);
       expect([a, b].map((id) => store.getItem(L, id))).toEqual(before);

@@ -7,6 +7,7 @@ import {
   outsideBox,
   readBoxes,
   rebase,
+  removeBlankHead,
   removeBox,
   showBoxes,
   taskLines,
@@ -286,6 +287,25 @@ describe('assistChange', () => {
   it('leaves other typing and deletions alone', () => {
     expect(assistChange('- a', '- ab', 3)).toBeNull();
     expect(assistChange('- a\n', '- a', 4)).toBeNull();
+  });
+});
+
+describe('removeBlankHead', () => {
+  const backspace = (marked: string) => {
+    const s = at(marked);
+    return show(removeBlankHead(s.text, s.start));
+  };
+
+  it('takes one blank first line off', () => {
+    expect(backspace('|\n- [ ] mat')).toBe('|- [ ] mat');
+    expect(backspace('|\n\nmat')).toBe('|\nmat');
+    expect(backspace('|  \nmat')).toBe('|mat');
+  });
+
+  it('leaves anything else alone', () => {
+    expect(backspace('|mat\n')).toBeNull();
+    expect(backspace('a\n|\nmat')).toBeNull();
+    expect(backspace('|')).toBeNull();
   });
 });
 

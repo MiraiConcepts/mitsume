@@ -58,7 +58,8 @@ export function ShortcutBar({
   onSearch?: () => void;
 }) {
   const insets = useSafeAreaInsets();
-  useShortcuts(hub);
+  const addFiles = () => onUse(() => void attach('files', hub));
+  useShortcuts(hub, addFiles);
   const compact = switcher !== undefined;
   // For a finger, or for a pointer.
   const size = compact ? 24 : 20;
@@ -106,7 +107,8 @@ export function ShortcutBar({
         <Entry
           finger={compact}
           label="Add photos or files"
-          onPress={() => onUse(() => void attach('files', hub))}
+          keys={compact ? undefined : SHORTCUT_LABELS.add}
+          onPress={addFiles}
         >
           <AddIcon size={size} />
         </Entry>

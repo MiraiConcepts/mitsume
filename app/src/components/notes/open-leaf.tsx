@@ -8,6 +8,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing, theme } from '@/constants/theme';
 import { restoreBlobs } from '@/notes/delete-item';
 import { copyImage } from '@/notes/copy-image';
+import { leafUndo } from '@/notes/leaf-undo';
 import { soleLink } from '@/notes/links';
 import { saveOriginal } from '@/notes/save-original';
 import { canShare, sharePhoto } from '@/notes/share-photo';
@@ -37,7 +38,6 @@ import type { Half } from './use-select-all';
 
 import type { NotesStore } from '@/notes/store';
 import type { CanvasItem, ImageItem } from '@/notes/types';
-import type * as Y from 'yjs';
 
 /**
  * The selected card, shared by both halves, and the half it was selected in:
@@ -47,6 +47,9 @@ type Selection = {
   id: string;
   in: 'notes' | 'canvas';
 };
+
+/** On an undo step: that the undo key takes it back, also in the notes. */
+const STEP = 'step';
 
 /**
  * An open leaf: its notes, its canvas or both, and what the two share — the
@@ -119,10 +122,9 @@ export function OpenLeaf({
   );
 
   // Undo/redo of canvas steps, archiving from either half included.
-  const [undoManager] = useState<Y.UndoManager>(() =>
-    store.createUndoManager(leafId)
-  );
-  useEffect(() => () => undoManager.destroy(), [undoManager]);
+  // Kept when the leaf closes, for when it is opened again.
+  const [leaf] = useState(() => leafUndo(store, leafId));
+  const undoManager = leaf.manager;
 
   useEffect(() => {
     const restore = () => void restoreBlobs(store);
@@ -151,20 +153,50 @@ export function OpenLeaf({
       outdated();
     };
   }, [undoManager]);
-  useUndoLast(last);
+  // How often a note was written in: what was archived before the last time is
+  // not taken back ahead of that writing.
+  const { writes } = leaf;
+  const takeBack = useCallback(
+    function undo(): boolean {
+      const at = undoManager.undoStack.at(-1)?.meta.get(STEP);
+      if (at === undefined) return false;
+      undoManager.undo();
+      // Several archived in a row come back one by one.
+      const before = undoManager.undoStack.at(-1)?.meta.get(STEP);
+      last.current = before === at ? { undo } : null;
+      return true;
+    },
+    [undoManager]
+  );
+  // With the caret in no note: whatever was done last, writing or a step.
+  const older = useCallback(
+    () => leaf.undoLatest(() => void (takeBack() || undoManager.undo())),
+    [leaf, takeBack, undoManager]
+  );
+  const newer = useCallback(() => leaf.redoLatest(), [leaf]);
+  useUndoLast(last, older, newer, writes);
 
   /** Does one undoable step: the undo key takes it back (see useUndoLast). */
   const step = useCallback(
     <T,>(run: () => T): T => {
       undoManager.stopCapturing();
+      const before = undoManager.undoStack.at(-1);
       const result = run();
       undoManager.stopCapturing();
+      const made = undoManager.undoStack.at(-1);
+      if (!made || made === before) return result;
+      made.meta.set(STEP, writes.current);
       // Photos can be ready only after you've gone to another leaf.
-      if (!closed.current)
-        last.current = { undo: () => void undoManager.undo() };
+      if (!closed.current) last.current = { undo: takeBack };
       return result;
     },
-    [undoManager]
+    [undoManager, takeBack, writes]
+  );
+
+  // As one change that undo knows of, whatever it is made of.
+  const stepInNotes = useCallback(
+    (run: () => void) => step(() => store.transactUI(run)),
+    [step, store]
   );
 
   const archiveCard = useCallback(
@@ -426,6 +458,9 @@ export function OpenLeaf({
           onSelect={selectInNotes}
           onEnter={enterNote}
           onArchive={archiveCard}
+          onStep={stepInNotes}
+          onUndo={takeBack}
+          undo={leaf}
           photosAfter={photosAfter}
           onFindPictures={findPictures}
           onAddLinks={addLinks}
@@ -459,8 +494,8 @@ export function OpenLeaf({
             onReadOn={readOn}
             onOpenSection={openSection}
             tidying={tidying}
-            onTidy={({ everything }) => {
-              step(() => store.tidy(leafId, everything));
+            onTidy={({ everything }, room) => {
+              step(() => store.tidy(leafId, everything, room));
               onTidied();
             }}
           />

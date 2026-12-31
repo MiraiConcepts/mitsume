@@ -16,6 +16,7 @@ import {
   CheckboxBody,
   CopyBody,
   FileBody,
+  GripBody,
   LinkBody,
   MinusBody,
   NotesBody,
@@ -40,7 +41,7 @@ import {
 } from '@/constants/icon-paths';
 
 import { IconColors, leafColor } from '@/constants/leaf-colors';
-import { theme } from '@/constants/theme';
+import { AccentColor, theme } from '@/constants/theme';
 import { nameInMore } from '@/notes/leaf-icon-name';
 import { useMoreIcons } from '@/notes/more-icons';
 
@@ -71,9 +72,10 @@ export const BreakIcon = icon(BreakBody, C.purple);
 export const CameraIcon = icon(CameraBody, C.cyan);
 export const CanvasIcon = icon(CanvasBody);
 export const CheckIcon = icon(CheckBody, C.green);
-export const CheckboxIcon = icon(CheckboxBody, C.green);
+export const CheckboxIcon = icon(CheckboxBody, AccentColor);
 export const CopyIcon = icon(CopyBody, C.blue);
 export const FileIcon = icon(FileBody);
+export const GripIcon = icon(GripBody);
 export const LinkIcon = icon(LinkBody);
 export const MinusIcon = icon(MinusBody);
 export const NotesIcon = icon(NotesBody);

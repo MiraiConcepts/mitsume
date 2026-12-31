@@ -14,7 +14,7 @@ import {
 import { KEPT_FILE_BYTES } from './files';
 import { LINK_SIZE, fitText } from './fit-text';
 import { iconLabel } from './leaf-icon-name';
-import { soleLink, videoOf } from './links';
+import { soleLink } from './links';
 import {
   CARD_GAP,
   arrangeCards,
@@ -48,7 +48,7 @@ export const UI_ORIGIN = Symbol('mitsume-ui');
 /**
  * Transaction origin for typing in the notes and the splits/merges it causes.
  * Deliberately NOT tracked by the canvas undo: the text field keeps its own
- * undo, and ctrl+Z on the canvas should never unpick what you typed.
+ * undo (leaf-undo.ts has the two take turns).
  */
 export const TYPING_ORIGIN = Symbol('mitsume-typing');
 
@@ -215,11 +215,15 @@ export function createNotesStore(doc: Y.Doc) {
    * new neighbours, so only the moved leaf is rewritten (two devices
    * reordering different leaves both keep their move). Not undoable. A
    * pinned leaf stays among the pinned ones, and the others under them:
-   * further than that it goes to the end of its own.
+   * further than that it goes to the end of its own. With `pinned` it is
+   * made one of those first, or let go.
    */
-  const moveLeaf = (leafId: string, toIndex: number) => {
+  const moveLeaf = (
+    leafId: string,
+    toIndex: number,
+    pinned = leaves.get(leafId)?.get('pinned') === true
+  ) => {
     const all = listLeaves().filter((leaf) => leaf.id !== leafId);
-    const pinned = leaves.get(leafId)?.get('pinned') === true;
     const others = all.filter((leaf) => leaf.pinned === pinned);
     const first = pinned ? 0 : all.length - others.length;
     const index = Math.max(0, Math.min(toIndex - first, others.length));
@@ -233,7 +237,12 @@ export function createNotesStore(doc: Y.Doc) {
           : after !== undefined
             ? after - 1
             : 0;
-    doc.transact(() => leafFor(leafId).set('order', order));
+    doc.transact(() => {
+      const leaf = leafFor(leafId);
+      if (pinned) leaf.set('pinned', true);
+      else if (leaf.has('pinned')) leaf.delete('pinned');
+      leaf.set('order', order);
+    });
   };
 
   /**
@@ -366,6 +375,30 @@ export function createNotesStore(doc: Y.Doc) {
       pending = false;
     }
     return rows;
+  };
+
+  /**
+   * Puts a break before a chunk, also within a gallery: it and what follows
+   * it in its section are one of their own, with a box to itself. The title
+   * stays with what is above. One undo step.
+   */
+  const addBreak = (leafId: string, id: string) => {
+    const was = sections(leafId).find((ids) => ids.includes(id));
+    if (!was || was[0] === id) return;
+    const items = itemsMapFor(leafId);
+    const own = was.slice(was.indexOf(id));
+    transactUI(() => {
+      const tidy = isTidy(boxesOf(leafId).map(({ rect }) => rect));
+      items.get(id)!.set('section', true);
+      for (const each of own) {
+        const title = items.get(each)!.get('title');
+        if (title === undefined) continue;
+        items.get(each)!.delete('title');
+        items.get(was[0])!.set('title', title);
+      }
+      const cards = own.filter((each) => hasCard(leafId, each));
+      if (tidy && cards.length > 0) placeSection(leafId, cards);
+    });
   };
 
   /** Takes away the break before a chunk, joining the two sections. */
@@ -510,16 +543,16 @@ export function createNotesStore(doc: Y.Doc) {
   };
 
   /**
-   * What arrangeCards goes by. A link is words too, and stays where it is
-   * among the notes: it belongs to the note before it. A video is a picture.
+   * What arrangeCards goes by. A link is shown as a picture of its page, so it
+   * goes with the photos, not the notes.
    */
   const sizedOf = (leafId: string, ids: readonly string[]) =>
     ids.map((id) => {
-      const link = soleLink(textOf(leafId, id)?.toString() ?? '');
+      const text = textOf(leafId, id);
       return {
         ...rectOf(itemsMapFor(leafId).get(id)!),
         id,
-        words: textOf(leafId, id) !== null && (link === null || !videoOf(link)),
+        words: text !== null && soleLink(text.toString()) === null,
       };
     });
 
@@ -1281,11 +1314,11 @@ export function createNotesStore(doc: Y.Doc) {
 
   /**
    * Arranges every section, and all of them in even columns, in the order of
-   * the notes. One you put a card in somewhere yourself only moves as a
+   * the notes, across as much `room` as the window has. One you put a card in somewhere yourself only moves as a
    * whole, unless it is to do `everything`: that also gives the notes you
    * made wider or narrower the size that suits them. One undo step.
    */
-  const tidy = (leafId: string, everything = false) =>
+  const tidy = (leafId: string, everything = false, room?: number) =>
     transactUI(() => {
       const items = itemsMapFor(leafId);
       if (everything)
@@ -1302,7 +1335,8 @@ export function createNotesStore(doc: Y.Doc) {
         boxesOf(leafId).map(({ ids }) => ({
           cards: sizedOf(leafId, ids),
           keep: ids.some((id) => items.get(id)?.get('placed') === true),
-        }))
+        })),
+        room
       );
       for (const [id, { x, y }] of places) putAt(leafId, id, x, y);
     });
@@ -1665,23 +1699,39 @@ export function createNotesStore(doc: Y.Doc) {
 
   /**
    * Undo/redo scoped to one leaf's cards, their notes order and the archive
-   * (so undoing that puts a chunk back where it was); recreate on leaf switch. Call
+   * (so undoing that puts a chunk back where it was); see leaf-undo.ts. Call
    * stopCapturing() at each gesture start so quick successive ops stay
    * separate undo steps (default captureTimeout merges within 500ms).
    *
    * Typing is no step of it, so a step that made a card (a link pasted, one
    * taken out of the archive by undo) is dropped once that card is written
-   * in: taking the card back would take the writing along.
+   * in: taking the card back would take the writing along. So is one that
+   * archived something once that has left the archive, put back or deleted.
    */
   const createUndoManager = (canvasId: string): Y.UndoManager => {
-    const undoManager = new Y.UndoManager(
-      [itemsMapFor(canvasId), chunkListFor(canvasId), archive],
-      { trackedOrigins: new Set([UI_ORIGIN]) }
+    const items = itemsMapFor(canvasId);
+    const list = chunkListFor(canvasId);
+    const undoManager: Y.UndoManager = new Y.UndoManager(
+      [items, list, archive],
+      {
+        trackedOrigins: new Set([UI_ORIGIN]),
+        // The archive is every leaf's: another's cards going there are no
+        // step of this one, which could not put them back.
+        captureTransaction: (tr) =>
+          tr.origin === undoManager ||
+          tr.changedParentTypes.has(items as never) ||
+          tr.changedParentTypes.has(list as never),
+      }
     );
     const forget = (tr: Y.Transaction) => {
       if (tr.origin === UI_ORIGIN || tr.origin === undoManager) return;
-      for (const type of tr.changed.keys()) {
-        const made = type instanceof Y.Text ? type._item?.id : undefined;
+      const written = [...tr.changed.keys()].map((type) =>
+        type instanceof Y.Text ? type._item?.id : undefined
+      );
+      const taken = [...(tr.changed.get(archive as never) ?? [])].map((id) =>
+        id !== null && !archive.has(id) ? archive._map.get(id)?.id : undefined
+      );
+      for (const made of [...written, ...taken]) {
         if (!made) continue;
         // With it go the steps before it, which can't be taken back alone.
         for (const stack of [undoManager.undoStack, undoManager.redoStack])
@@ -1727,6 +1777,7 @@ export function createNotesStore(doc: Y.Doc) {
     chunkOrder,
     noteOrder,
     noteRows,
+    addBreak,
     removeBreak,
     insertTextChunk,
     setChunkText,

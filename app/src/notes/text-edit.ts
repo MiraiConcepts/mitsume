@@ -304,6 +304,13 @@ const lineAt = (text: string, from: number): string => {
 /** Where the writing starts in a note: after the box, if it begins with one. */
 export const textStart = (text: string): number => boxLength(lineAt(text, 0));
 
+/** Backspace at the start of a note takes its blank first line off, else null. */
+export function removeBlankHead(text: string, caret: number): TextState | null {
+  const blank = /^[ \t]*\n/.exec(text);
+  if (!blank || caret !== 0) return null;
+  return { text: text.slice(blank[0].length), start: 0, end: 0 };
+}
+
 /** Backspace right after a task's box takes the box off, else null. */
 export function removeBox(text: string, caret: number): TextState | null {
   const from = lineStart(text, caret);

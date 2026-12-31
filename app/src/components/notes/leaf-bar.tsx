@@ -20,23 +20,21 @@ import { IconColors } from '@/constants/leaf-colors';
 import { AccentColor, Spacing, theme } from '@/constants/theme';
 import { webCursor } from '@/utils/web-cursor';
 import { iconLabel } from '@/notes/leaf-icon-name';
+import { RAIL_BUTTON, RAIL_GAP, RAIL_STEP, dropAt } from '@/notes/rail-drag';
 
 import type { LeafMeta } from '@/notes/types';
 
 /** The rail's one margin: beside a button, between two, and at each line. */
-const GAP = Spacing.two;
-const BUTTON = 40;
+const GAP = RAIL_GAP;
+const BUTTON = RAIL_BUTTON;
 const ICON = 28;
 /** One rail slot: a button plus the gap below it. */
-export const STEP = BUTTON + GAP;
+export const STEP = RAIL_STEP;
 /** Distinguishes a drag from a click. */
 const DRAG_MIN_DISTANCE = 4;
 
 /** How wide the rail is, before any safe-area inset. */
 export const RAIL = 56;
-
-const clamp = (n: number, lo: number, hi: number) =>
-  Math.max(lo, Math.min(hi, n));
 
 export type Page = 'archive' | 'settings';
 
@@ -53,8 +51,8 @@ const PAGES = [
  * them. At its foot, under a line and always
  * there: + to add a leaf via the icon picker, the archive and the settings.
  * A press on the open leaf, or a right-click (a long press on Android) on any,
- * opens its menu. With a mouse, drag one up or down to reorder: a pinned one
- * among the pinned, another among the others.
+ * opens its menu. With a mouse, drag one up or down to reorder, over the line
+ * to pin it and under it to let it go.
  */
 export function LeafBar({
   leaves,
@@ -82,7 +80,7 @@ export function LeafBar({
   menuId: string | null;
   /** Hears how far down the window the leaf is, for its menu to go beside. */
   onMenu: (id: string, at: number) => void;
-  onMove: (id: string, toIndex: number) => void;
+  onMove: (id: string, toIndex: number, pinned: boolean) => void;
   /** What is open in place of a leaf. */
   page: Page | null;
   onPage: (page: Page) => void;
@@ -96,18 +94,6 @@ export function LeafBar({
   // to the doc, so peers see one move, not every pixel of it.
   const [drag, setDrag] = useState<{ id: string; dy: number } | null>(null);
 
-  const targetIndex = useCallback(
-    (id: string, dy: number) => {
-      const from = leaves.findIndex((leaf) => leaf.id === id);
-      const own = (leaf: LeafMeta) => leaf.pinned === leaves[from].pinned;
-      return clamp(
-        from + Math.round(dy / STEP),
-        leaves.findIndex(own),
-        leaves.findLastIndex(own)
-      );
-    },
-    [leaves]
-  );
   const onDrag = useCallback((id: string, dy: number) => {
     setDrag({ id, dy });
   }, []);
@@ -115,10 +101,13 @@ export function LeafBar({
     (id: string, dy: number) => {
       setDrag(null);
       const from = leaves.findIndex((leaf) => leaf.id === id);
-      const to = targetIndex(id, dy);
-      if (to !== from) onMove(id, to);
+      // Archived meanwhile, on another device.
+      if (from < 0) return;
+      const { index, pinned } = dropAt(leaves, from, dy);
+      if (index !== from || pinned !== leaves[from].pinned)
+        onMove(id, index, pinned);
     },
-    [leaves, targetIndex, onMove]
+    [leaves, onMove]
   );
   const onCancel = useCallback(() => setDrag(null), []);
 
@@ -126,9 +115,17 @@ export function LeafBar({
   // pointer); the dragged button follows the pointer and the ones it passes
   // shift a slot to make room.
   const from = drag ? leaves.findIndex((leaf) => leaf.id === drag.id) : -1;
-  const to = drag ? targetIndex(drag.id, drag.dy) : -1;
+  const drop = drag && from >= 0 ? dropAt(leaves, from, drag.dy) : null;
+  const to = drop?.index ?? -1;
+  // Over it, the line makes room too; gone from over it, it closes up.
+  const lineOffset =
+    drop && drop.pinned !== leaves[from].pinned
+      ? drop.pinned
+        ? STEP
+        : -STEP
+      : 0;
   const offsetAt = (index: number): number => {
-    if (!drag) return 0;
+    if (!drag || !drop) return 0;
     if (index === from) return drag.dy;
     if (from < to && index > from && index <= to) return -STEP;
     if (to < from && index >= to && index < from) return STEP;
@@ -177,7 +174,15 @@ export function LeafBar({
         {leaves.map((leaf, index) => (
           <Fragment key={leaf.id}>
             {index > 0 && leaves[index - 1].pinned && !leaf.pinned && (
-              <View style={[styles.line, { backgroundColor: theme.border }]} />
+              <View
+                style={[
+                  styles.line,
+                  {
+                    backgroundColor: theme.border,
+                    transform: [{ translateY: lineOffset }],
+                  },
+                ]}
+              />
             )}
             <LeafButton
               leaf={leaf}

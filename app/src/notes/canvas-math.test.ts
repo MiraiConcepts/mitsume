@@ -18,17 +18,20 @@ import {
   focusCamera,
   growCard,
   inView,
+  keptZooming,
   overlaps,
   placeBlock,
   projectDecay,
   resizeRect,
   resizeRectFree,
   resizeSide,
+  roomAcross,
   screenToWorld,
   snap,
   snapSize,
   tallest,
   textCardSize,
+  topLeftCamera,
   worldToScreen,
   zoomAtPoint,
   zoomPercent,
@@ -335,7 +338,6 @@ describe('placeBlock', () => {
 
 describe('fitCamera', () => {
   const viewport = { w: 1000, h: 800 };
-  const firstRing = [slot(-1, -1), slot(1, 1)];
   const fits = (camera: ReturnType<typeof fitCamera>, rect: Rect) => {
     const left = rect.x * camera.zoom + camera.x;
     const top = rect.y * camera.zoom + camera.y;
@@ -347,25 +349,37 @@ describe('fitCamera', () => {
     );
   };
 
-  it('puts cards in the middle, however few', () => {
-    expect(fitCamera(viewport, [])).toMatchObject({ x: 500, y: 400 });
+  it('puts cards at the top left, however few', () => {
     const card = { x: -112, y: -112, w: 448, h: 320 };
     const { x, y, zoom } = fitCamera(viewport, [card]);
     expect(zoom).toBe(HOME_ZOOM);
-    expect(x + (card.x + card.w / 2) * zoom).toBeCloseTo(500);
-    expect(y + (card.y + card.h / 2) * zoom).toBeCloseTo(400);
+    expect(x + card.x * zoom).toBeCloseTo(FIT_MARGIN);
+    expect(y + card.y * zoom).toBeCloseTo(FIT_MARGIN);
   });
 
-  it('puts cards that lie to one side in the middle', () => {
+  it('has what is as wide as the room there is at 100%, however tall', () => {
+    const w = roomAcross(viewport);
+    expect(fitCamera(viewport, [{ x: 0, y: 0, w, h: 100 }]).zoom).toBeCloseTo(
+      HOME_ZOOM
+    );
+    const { x, y, zoom } = topLeftCamera([{ x: 64, y: 32, w, h: 9000 }]);
+    expect(zoom).toBe(HOME_ZOOM);
+    expect(64 * zoom + x).toBeCloseTo(FIT_MARGIN);
+    expect(32 * zoom + y).toBeCloseTo(FIT_MARGIN);
+  });
+
+  it('fits a wide row of cards from edge to edge', () => {
     const aside = { x: 0, y: 0, w: 4000, h: 500 };
     const { x, zoom } = fitCamera(viewport, [aside]);
-    expect(x + 2000 * zoom).toBeCloseTo(500);
+    expect(x).toBeCloseTo(FIT_MARGIN);
     expect(4000 * zoom).toBeCloseTo(1000 - 2 * FIT_MARGIN);
   });
 
-  it('frames the first ring with no cards yet', () => {
-    const camera = fitCamera({ w: 360, h: 700 }, []);
-    for (const rect of firstRing) expect(fits(camera, rect)).toBe(true);
+  it('has the first card go to the top left with no cards yet', () => {
+    const { x, y, w, h } = slot(0, 0);
+    const box = { x: x - GRID, y: y - GRID, w: w + 2 * GRID, h: h + 2 * GRID };
+    const empty = fitCamera(viewport, []);
+    expect(empty).toEqual(fitCamera(viewport, [box]));
   });
 
   it('frames two rings at 100% in a desktop-sized canvas', () => {
@@ -406,6 +420,47 @@ describe('focusCamera', () => {
     const tall = { ...card, h: 1600 };
     const camera = focusCamera(viewport, tall);
     expect(tall.h * camera.zoom).toBeLessThanOrEqual(800 - 2 * 48 + 0.01);
+  });
+});
+
+describe('keptZooming', () => {
+  const axis = { lo: -2000, hi: 1000, span: 1000, near: 48, end: 48 };
+  const floor = (1000 - 96) / 3000;
+  /** Zooms about `anchor` in small steps, as a pinch does. */
+  const run = (from: number, was: number, to: number, anchor: number) => {
+    let t = from;
+    let z = was;
+    for (let i = 1; i <= 50; i += 1) {
+      const zoom = was + ((to - was) * i) / 50;
+      const next = anchor - ((anchor - t) * zoom) / z;
+      t = keptZooming({ from: t, to: next, was: z, zoom }, axis, floor);
+      z = zoom;
+    }
+    return t;
+  };
+
+  it('has all of it on screen once zoomed out, whatever it was about', () => {
+    for (const anchor of [0, 300, 1000])
+      // The last one starts off the end of it, as going to a card can.
+      for (const from of [500, 2048, 2500]) {
+        const t = run(from, 1, floor, anchor);
+        expect(axis.lo * floor + t).toBeCloseTo(48);
+        expect(axis.hi * floor + t).toBeCloseTo(952);
+      }
+  });
+
+  it('keeps what is under the pointer there where nothing is in the way', () => {
+    const t = run(500, 1, 2, 300);
+    expect(t).toBeCloseTo(300 - (300 - 500) * 2);
+  });
+
+  it('does not jump when it starts off the end of it', () => {
+    const next = keptZooming(
+      { from: 2500, to: 2498, was: 1, zoom: 0.999 },
+      axis,
+      floor
+    );
+    expect(Math.abs(next - 2500)).toBeLessThan(5);
   });
 });
 

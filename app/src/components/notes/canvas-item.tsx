@@ -27,6 +27,7 @@ import {
   CARD_FONT,
   CARD_LINE,
   CARD_PADDING,
+  TASK_BOX,
   linkHeight,
 } from '@/notes/fit-text';
 import { soleLink, videoOf } from '@/notes/links';
@@ -243,12 +244,12 @@ function ImageCard({ hash }: { hash: string }) {
         <View style={styles.placeholder} />
       )}
       {/* Over the picture, so a pale one still has an edge on a pale canvas. */}
-      <View style={[styles.imageEdge, { borderColor: theme.border }]} />
+      <View style={[styles.imageEdge, { borderColor: theme.cardEdge }]} />
     </View>
   );
 }
 
-const TASK_SIZE = 26;
+const TASK_SIZE = CARD_FONT * TASK_BOX;
 
 /** The height a text card needs for text `textHeight` tall, and at `least`. */
 const fitHeight = (least: number, textHeight: number): number =>
@@ -327,7 +328,7 @@ function TextCard({
   }, [onFit, laid, needed, width, height, sized, editing, link]);
   return (
     <ThemedView
-      type="backgroundElement"
+      type="card"
       style={[
         styles.textCard,
         !editing && link && styles.linkCard,
@@ -460,7 +461,7 @@ function CardEditor({
         text={text}
         style={styles.text}
         size={TASK_SIZE}
-        background={theme.backgroundElement}
+        background={theme.card}
         onToggle={toggle}
       />
     </View>
@@ -488,7 +489,7 @@ const styles = StyleSheet.create({
     height: '100%',
     overflow: 'hidden',
     // A see-through picture is on a card, not on the canvas's dots.
-    backgroundColor: theme.backgroundElement,
+    backgroundColor: theme.card,
     borderRadius: Spacing.one,
     pointerEvents: 'none',
   },

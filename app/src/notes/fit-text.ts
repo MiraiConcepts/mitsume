@@ -7,8 +7,12 @@ import type { Block } from './markdown';
 
 /** A text card's letters. They never shrink to fit. */
 export const CARD_FONT = 25;
-export const CARD_LINE = 1.56;
+/** As in the notes: 26 for letters of 16. */
+export const CARD_LINE = 1.625;
 export const HEADING_SCALE = { 1: 1.5, 2: 1.3, 3: 1.15 } as const;
+/** A task's box, and the room after it, for letters of size 1: as in the notes. */
+export const TASK_BOX = 1.1;
+export const TASK_GAP = 0.55;
 /** Above and below its words. */
 export const CARD_PADDING = 4;
 
@@ -27,7 +31,8 @@ export const lettersWidth = (text: string): number =>
 
 /** What is before a line's words, as CardMarkdown draws it. */
 const leadOf = (block: Block): number => {
-  if (block.kind === 'task') return block.indent * CARD_FONT + 28;
+  if (block.kind === 'task')
+    return (block.indent + TASK_BOX + TASK_GAP) * CARD_FONT;
   if (block.kind === 'bullet') return block.indent * CARD_FONT + CARD_FONT + 8;
   if (block.kind === 'ordered')
     return (

@@ -9,7 +9,7 @@ import {
   bold,
   theme,
 } from '@/constants/theme';
-import { HEADING_SCALE } from '@/notes/fit-text';
+import { HEADING_SCALE, TASK_BOX, TASK_GAP } from '@/notes/fit-text';
 import { parseMarkdown } from '@/notes/markdown';
 
 import { TaskMark } from './task-mark';
@@ -97,10 +97,17 @@ export function CardMarkdown({
       }
       case 'task':
         return (
-          <View key={block.line} style={[styles.row, indentFor(block.indent)]}>
+          <View
+            key={block.line}
+            style={[
+              styles.row,
+              indentFor(block.indent),
+              { gap: fontSize * TASK_GAP },
+            ]}
+          >
             <TaskBox
               checked={block.checked}
-              size={fontSize * 0.8}
+              size={fontSize * TASK_BOX}
               rowHeight={lineHeight}
               onPress={onToggle && (() => onToggle(block.line))}
             />

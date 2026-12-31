@@ -38,8 +38,10 @@ import {
   resizeRectFree,
   resizeSide,
   screenToWorld,
+  roomAcross,
   snap,
   tallest,
+  topLeftCamera,
 } from '@/notes/canvas-math';
 import { toggleTask } from '@/notes/markdown';
 import { narrowest } from '@/notes/fit-text';
@@ -56,7 +58,7 @@ import { CanvasItem } from './canvas-item';
 import { GhostRect } from './ghost-rect';
 import { HighlightRing } from './highlight-ring';
 import { SectionBox } from './section-box';
-import { BAR, CardBar } from './card-bar';
+import { BAR_RISE, CardBar } from './card-bar';
 import { SelectionChrome } from './selection-chrome';
 import { useCamera } from './use-camera';
 import { useCanvasHotkeys } from './use-hotkeys';
@@ -194,6 +196,17 @@ function sectionsOf(
 const framed = (sections: Section[], items: CanvasItems): Rect[] =>
   sections.map(({ ids }) => boxAround(ids.map((id) => items[id]))!);
 
+/** The camera on all of these boxes, each with its bar on top of it. */
+const fitAll = (viewport: Size, boxes: readonly Rect[]): Camera =>
+  fitCamera(viewport, withBars(boxes));
+
+const withBars = (boxes: readonly Rect[]): Rect[] =>
+  boxes.map((box) => ({
+    ...box,
+    y: box.y - BAR_RISE,
+    h: box.h + BAR_RISE,
+  }));
+
 /**
  * Where the camera is when the canvas opens, known before anything is drawn:
  * put right afterwards, the cards would be seen to jump.
@@ -208,12 +221,16 @@ function openingCamera(
 ): Camera {
   const home = { x: viewport.w / 2, y: viewport.h / 2, zoom: HOME_ZOOM };
   const pinned = loadPinned(canvasId);
+  const fit = fitAll(viewport, framed(sections, items));
+  // One left further out than all of it, as it could be once, opens on that.
+  const saved = autoFit && pinned ? loadCamera(canvasId) : null;
   // A phone's opens on all of it too when there are sections to choose from.
   const camera =
     !autoFit && sections.length < 2
       ? home
-      : (autoFit && pinned && loadCamera(canvasId)) ||
-        fitCamera(viewport, framed(sections, items));
+      : saved && saved.zoom >= fit.zoom
+        ? saved
+        : fit;
   if (!reveal) return camera;
   const fits = autoFit && !pinned;
   return revealCamera(reveal, items, viewport, camera, fits)?.camera ?? camera;
@@ -377,8 +394,8 @@ function Canvas({
   onOpenSection: (id: string) => void;
   /** Until it is done, which is for `onTidy` to do. */
   tidying: Tidying | null;
-  /** Puts each section's cards together. */
-  onTidy: (tidying: Tidying) => void;
+  /** Puts each section's cards together, and them all across this `room`. */
+  onTidy: (tidying: Tidying, room: number) => void;
   /**
    * Keep every card in view until the camera is moved. Off on a phone,
    * where fitting shrinks cards past reading: it opens at 100% on the
@@ -426,7 +443,11 @@ function Canvas({
   useEffect(() => {
     const all = boundsOf(frames);
     // Each has its bar on top of it.
-    api.setReach(all && { ...all, y: all.y - BAR, h: all.h + BAR }, viewport);
+    api.setReach(
+      all && { ...all, y: all.y - BAR_RISE, h: all.h + BAR_RISE },
+      viewport,
+      fitAll(viewport, frames).zoom
+    );
   }, [api, frames, viewport]);
   // A section being dragged, by its first chunk.
   const [dragging, setDraggingState] = useState<SectionDrag | null>(null);
@@ -845,12 +866,12 @@ function Canvas({
       // are shown, that is put right at once: see showAll.)
       const follows = shown.current && live.current.fresh && frames.length > 1;
       if (follows && all && !inView(api.snapshot(), viewport, all))
-        api.flyTo(fitCamera(viewport, frames));
+        api.flyTo(fitAll(viewport, frames));
       return;
     }
     if (pinned) return;
     if (same && (!all || inView(was.camera, viewport, all))) return;
-    was.camera = fitCamera(viewport, frames);
+    was.camera = fitAll(viewport, frames);
     api.flyTo(was.camera);
   }, [autoFit, pinned, viewport, frames, api]);
   // Where it doesn't fit itself, a canvas that changes size (the keyboard goes,
@@ -891,15 +912,18 @@ function Canvas({
 
   const fitOnce = () => {
     focused.current = null;
-    api.flyTo(fitCamera(viewport, frames));
+    api.flyTo(fitAll(viewport, frames));
   };
   const tidyUp = useEffectEvent((asked: Tidying) => {
-    onTidy(asked);
-    handlers.unpin();
+    onTidy(asked, roomAcross(viewport));
     focused.current = null;
     const now = store.itemsMapFor(canvasId).toJSON() as CanvasItems;
-    const all = sectionsOf(store, canvasId, now);
-    fitted.current.camera = fitCamera(viewport, framed(all, now));
+    const boxes = framed(sectionsOf(store, canvasId, now), now);
+    // At 100% whatever there is: with more than the window is tall it stays
+    // on the top of it, and isn't fitted again, which would zoom out.
+    if (fitAll(viewport, boxes).zoom < HOME_ZOOM) handlers.pin();
+    else handlers.unpin();
+    fitted.current.camera = topLeftCamera(withBars(boxes));
     api.flyTo(fitted.current.camera);
   });
 
@@ -991,7 +1015,7 @@ function Canvas({
     const boxes = framed(now.sections, now.items);
     const all = boundsOf(boxes);
     if (!all || inView(api.snapshot(), now.viewport, all)) return;
-    const camera = fitCamera(now.viewport, boxes);
+    const camera = fitAll(now.viewport, boxes);
     api.stopAll();
     tx.value = camera.x;
     ty.value = camera.y;

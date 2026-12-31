@@ -17,11 +17,14 @@ export const theme = {
   background: '#1E1D24',
   /** Around the page, and darker: the rail and the bar. */
   frame: '#15141A',
-  /** On the page: a text card, menus, small controls. */
+  /** On the canvas: a section's card and all that is on it, and its edge. */
+  card: '#292831',
+  cardEdge: '#373641',
+  /** On the page: menus, small controls. */
   backgroundElement: '#292831',
   /** A step further: hover, key caps. */
   backgroundSelected: '#35343F',
-  /** Hairlines: dividers, and the edge of a card or a photo. */
+  /** Hairlines: dividers, and the edges of what is on the page. */
   border: '#373641',
   /** The canvas's dots: the accent, faded into the page. */
   dot: '#665032',
